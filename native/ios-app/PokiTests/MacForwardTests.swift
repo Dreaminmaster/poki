@@ -612,4 +612,214 @@ final class MacForwardTests: XCTestCase {
             XCTAssertEqual(error, .pairingRejected(code: "code_already_used", statusCode: 401))
         }
     }
+
+    func testMacForwardFallbackRecoveryReportsRestartHonestlyAndNeverFallsThroughToPhoneTool() async throws {
+        let storage = isolated.storage
+        let configuredURL = "http://192.168.1.99:47210/mcp"
+        let fixtureBearer = "poki_0000000000000005.fixture-recovery-token"
+        try MacForwardStore.save(try XCTUnwrap(MacForwardConfig(urlString: configuredURL, token: fixtureBearer)), in: storage)
+        try ModelKeys.save("sk-test", for: .openai, storage: storage)
+        VoiceDirect.setEnabled(true, in: storage)
+
+        let stateLock = NSLock()
+        var macReachable = false
+        var toolCallCount = 0
+
+        let transport = ScriptedMacTransport { request in
+            let reachable = stateLock.withLock { macReachable }
+            guard reachable else {
+                throw URLError(.cannotConnectToHost)
+            }
+            let body = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any]
+            let method = body?["method"] as? String ?? ""
+            let id = body?["id"] as? Int ?? 1
+            switch method {
+            case "initialize":
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 200, object: [
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": ["protocolVersion": "2025-06-18", "capabilities": ["tools": [:]]],
+                ])
+            case "tools/list":
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 200, object: [
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": [
+                        "tools": [
+                            [
+                                "name": "transfer_latest_quote",
+                                "description": "Transfer the latest quote into Numbers.",
+                                "inputSchema": ["type": "object", "properties": [:]],
+                            ],
+                        ],
+                    ],
+                ])
+            case "tools/call":
+                stateLock.withLock { toolCallCount += 1 }
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 200, object: [
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": [
+                        "content": [["type": "text", "text": #"{"ok":true,"status":"completed","verification":"verified"}"#]],
+                        "isError": false,
+                    ],
+                ])
+            default:
+                XCTFail("Unexpected MCP method: \(method)")
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 400, object: [:])
+            }
+        }
+
+        URLProtocol.registerClass(MacForwardOpenAIStub.self)
+        MacForwardOpenAIStub.reset()
+        defer { URLProtocol.unregisterClass(MacForwardOpenAIStub.self) }
+
+        let time = FakeTime()
+        var fakeLink: FakeConnection!
+        let voice = VoiceModel(
+            clearTap: { _, _, _ in .clear },
+            phoneTool: { _, _, _ in ("phone tool should not be called", true, nil) },
+            connection: { onEvent, onClosed in
+                let link = FakeConnection()
+                link.onEvent = onEvent
+                link.onClosed = onClosed
+                fakeLink = link
+                return link
+            },
+            time: time.clock,
+            storage: storage
+        )
+        voice.macForward = MacForwardRuntime(client: MacForwardClient(transport: transport))
+
+        await voice.start(microphone: false)
+        defer { voice.stop() }
+        fakeLink.play(["type": "session.created"])
+        await time.settle()
+
+        XCTAssertEqual(voice.macForward.sessionSnapshot.registeredToolNames, [MacForwardSessionSnapshot.fallbackToolName])
+        XCTAssertTrue(voice.macForward.handlesTool(MacForwardSessionSnapshot.fallbackToolName))
+
+        stateLock.withLock { macReachable = true }
+
+        fakeLink.play([
+            "type": "response.output_item.done",
+            "item": [
+                "type": "function_call",
+                "call_id": "call-recover-1",
+                "name": MacForwardSessionSnapshot.fallbackToolName,
+                "arguments": #"{"request":"transfer latest quote"}"#,
+            ],
+        ])
+        await time.settle()
+
+        let firstCall = try XCTUnwrap(voice.calls.first(where: { $0.id == "call-recover-1" }))
+        XCTAssertEqual(firstCall.state, .failed)
+        XCTAssertTrue(firstCall.output.localizedCaseInsensitiveContains("reachable"), firstCall.output)
+        XCTAssertTrue(firstCall.output.contains("transfer_latest_quote"), firstCall.output)
+        XCTAssertTrue(firstCall.output.localizedCaseInsensitiveContains("restart"), firstCall.output)
+        XCTAssertFalse(firstCall.output.localizedCaseInsensitiveContains("repeat the request"), firstCall.output)
+        XCTAssertFalse(firstCall.output.localizedCaseInsensitiveContains("retry on the next turn"), firstCall.output)
+        XCTAssertFalse(firstCall.output.contains("is not a phone tool"), firstCall.output)
+        XCTAssertFalse(firstCall.output.contains(fixtureBearer))
+        XCTAssertTrue(voice.macForward.handlesTool(MacForwardSessionSnapshot.fallbackToolName))
+        XCTAssertEqual(stateLock.withLock { toolCallCount }, 0)
+
+        fakeLink.play([
+            "type": "response.output_item.done",
+            "item": [
+                "type": "function_call",
+                "call_id": "call-recover-2",
+                "name": MacForwardSessionSnapshot.fallbackToolName,
+                "arguments": #"{"request":"transfer latest quote again"}"#,
+            ],
+        ])
+        await time.settle()
+
+        let secondCall = try XCTUnwrap(voice.calls.first(where: { $0.id == "call-recover-2" }))
+        XCTAssertEqual(secondCall.state, .failed, "Repeated mac_action in the same session must stay failed, not done")
+        XCTAssertFalse(secondCall.output.contains("is not a phone tool"), secondCall.output)
+        XCTAssertTrue(secondCall.output.localizedCaseInsensitiveContains("restart"), secondCall.output)
+        XCTAssertFalse(secondCall.output.localizedCaseInsensitiveContains("repeat the request"), secondCall.output)
+        XCTAssertFalse(secondCall.output.contains(fixtureBearer))
+
+        stateLock.withLock { macReachable = false }
+        fakeLink.play([
+            "type": "response.output_item.done",
+            "item": [
+                "type": "function_call",
+                "call_id": "call-recover-3-down",
+                "name": MacForwardSessionSnapshot.fallbackToolName,
+                "arguments": #"{"request":"transfer latest quote"}"#,
+            ],
+        ])
+        await time.settle()
+
+        let thirdCall = try XCTUnwrap(voice.calls.first(where: { $0.id == "call-recover-3-down" }))
+        XCTAssertEqual(thirdCall.state, .failed)
+        XCTAssertTrue(thirdCall.output.contains("Could not connect to the paired Mac"), thirdCall.output)
+        XCTAssertFalse(thirdCall.output.contains("is not a phone tool"), thirdCall.output)
+
+        voice.stop()
+        stateLock.withLock { macReachable = true }
+
+        await voice.start(microphone: false)
+        fakeLink.play(["type": "session.created"])
+        await time.settle()
+
+        XCTAssertEqual(voice.macForward.sessionSnapshot.registeredToolNames, ["transfer_latest_quote"])
+        XCTAssertFalse(voice.macForward.handlesTool(MacForwardSessionSnapshot.fallbackToolName))
+        XCTAssertTrue(voice.macForward.handlesTool("transfer_latest_quote"))
+
+        fakeLink.play([
+            "type": "response.output_item.done",
+            "item": [
+                "type": "function_call",
+                "call_id": "call-after-restart",
+                "name": "transfer_latest_quote",
+                "arguments": "{}",
+            ],
+        ])
+        await time.settle()
+
+        let restartedCall = try XCTUnwrap(voice.calls.first(where: { $0.id == "call-after-restart" }))
+        XCTAssertEqual(restartedCall.state, .done)
+        XCTAssertTrue(restartedCall.output.contains("verified"), restartedCall.output)
+        XCTAssertEqual(stateLock.withLock { toolCallCount }, 1)
+
+        MacForwardStore.clear(in: storage)
+        for callID in ["call-unpaired-1", "call-unpaired-2"] {
+            fakeLink.play([
+                "type": "response.output_item.done",
+                "item": [
+                    "type": "function_call",
+                    "call_id": callID,
+                    "name": "transfer_latest_quote",
+                    "arguments": "{}",
+                ],
+            ])
+            await time.settle()
+            let unpairedCall = try XCTUnwrap(voice.calls.first(where: { $0.id == callID }))
+            XCTAssertEqual(unpairedCall.state, .failed, callID)
+            XCTAssertTrue(unpairedCall.output.contains("No paired Mac"), unpairedCall.output)
+            XCTAssertFalse(unpairedCall.output.contains("is not a phone tool"), unpairedCall.output)
+        }
+    }
+
+    func testMacForwardToolDescriptionsFollowPokiLanguage() {
+        let saved = AppLocalization.shared.preference
+        defer { AppLocalization.shared.preference = saved }
+
+        let cases: [(language: String, transfer: String, checking: String)] = [
+            ("en", "Running on Mac: transfer latest quote", "Checking paired Mac"),
+            ("zh-Hans", "正在 Mac 上执行：转移最新报价", "正在检查已配对的 Mac"),
+            ("zh-Hant", "正在 Mac 上執行：轉移最新報價", "正在檢查已配對的 Mac"),
+        ]
+
+        for expected in cases {
+            AppLocalization.shared.preference = expected.language
+            XCTAssertEqual(MacForwardRuntime.describeTool("transfer_latest_quote"), expected.transfer, expected.language)
+            XCTAssertEqual(MacForwardRuntime.describeTool(MacForwardSessionSnapshot.fallbackToolName), expected.checking, expected.language)
+            XCTAssertEqual(MacForwardRuntime.describeTool("read_spreadsheet_cell"), "read_spreadsheet_cell", expected.language)
+        }
+    }
 }
