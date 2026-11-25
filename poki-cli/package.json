@@ -13,7 +13,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test:unit": "node --test tests/unit.test.ts",
-    "test:regression": "node --test --test-concurrency=1 tests/stale-state.test.ts tests/window-closed.test.ts",
+    "test:regression": "node --test --test-concurrency=1 tests/security-validation.test.ts tests/stale-state.test.ts tests/window-closed.test.ts",
     "test": "npm run typecheck && npm run test:unit && npm run test:regression",
     "daemon": "node src/cli.ts daemon start --foreground",
     "bench": "node src/cli.ts test --runs 10 --restart-daemon"
