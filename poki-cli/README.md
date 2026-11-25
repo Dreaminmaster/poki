@@ -1,0 +1,46 @@
+# Poki CLI
+
+Persistent macOS daemon and local CLI for deterministic cross-application desktop workflows.
+
+## Architecture
+
+- **Daemon (`src/daemon.ts`)**: Listens on a local Unix domain socket (`~/.cache/poki-cli/daemon.sock` by default), pre-warms the macOS helper connection, Vision OCR framework (`VNRecognizeTextRequest`), and AppleScript runtime during startup, serializes desktop mutations, and exposes only high-level task tools (`transfer_latest_quote`).
+- **UI Observation & Guard (`vendor/pi-computer-use/src/`, `src/state-guard.ts`)**: Adapts the MIT-licensed TypeScript runtime from `injaneity/pi-computer-use` (`main@67e9e2f`) to run directly against the installed `~/Applications/pi-computer-use.app` (`bridge.sock`, protocol v6/v7) without rebuilding or re-signing the helper bundle. Rejects stale `stateId` mutations on both resource epoch mismatch and live semantic content drift with zero clicks dispatched.
+- **Demo Email Viewer (`demo-mail-viewer/`)**: Isolated native macOS AppKit `.eml` viewer (`com.poki.demo-mail-viewer`) launched in background (`open -g`) so demo workflows never open a real Mail inbox.
+- **Apple Numbers Adapter (`src/numbers.ts`, `src/demo-writer.ts`, `input-source/`)**:
+  - `background` mode (default): Single combined AppleScript call writes and reads back `A2:D2` on the exact target document window without stealing focus or touching any other open document.
+  - `demo` mode (`--mode demo`): Visual OCR grounding, v6 `cursorOverlay` agent cursor animation (`moveMouse`), temporary ASCII keyboard input-source guard (`input-source/main.swift`, restored in `finally`), real foreground clicks and typing (`click` + `typeText` + `Tab` + `Return`), followed by AppleScript cell-by-cell readback verification.
+
+## Setup
+
+Always install dependencies with `--ignore-scripts` so no postinstall script touches `~/Applications/pi-computer-use.app`:
+
+```bash
+npm install --ignore-scripts
+```
+
+## Usage
+
+```bash
+# Start, inspect, and stop the persistent daemon
+node src/cli.ts daemon start
+node src/cli.ts daemon status
+node src/cli.ts tools
+node src/cli.ts daemon stop
+
+# Run a single quote transfer (background default or foreground demo mode)
+node src/cli.ts run transfer-quote --mode background
+node src/cli.ts run transfer-quote --mode demo
+
+# Run the 10-trial end-to-end verification command (restarts daemon to check warmup)
+node src/cli.ts test --runs 10 --mode background --restart-daemon
+node src/cli.ts test --runs 10 --mode demo --restart-daemon
+```
+
+## Tests
+
+```bash
+npm test
+```
+
+Runs strict TypeScript typechecking (`tsc --noEmit`), unit tests, and live macOS regression tests covering stale `stateId` rejection and mid-run target window closure.
