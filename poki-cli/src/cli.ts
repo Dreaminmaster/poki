@@ -11,9 +11,19 @@ import {
 	startDaemonDetached,
 	stopDaemon,
 } from "./client.ts";
+import { createAuditLogger } from "./audit-log.ts";
+import { AuthStore, DEFAULT_PAIRING_CODE_TTL_SECONDS, resolveAuthDir } from "./auth-store.ts";
+import { detectLanIpv4Address } from "./bonjour.ts";
 import { resolveDaemonSocketPath, startPokiDaemon } from "./daemon.ts";
 import { closeDemoMailWindows, openDemoMailWindow, POKI_CLI_ROOT } from "./demo-mail-viewer.ts";
 import { applyExecutionMode, createStandaloneContext } from "./host-context.ts";
+import { connectPokiMcpHttpClient, exchangePairingCodeOverHttp } from "./mcp-http-client.ts";
+import {
+	DEFAULT_MCP_HTTP_HOST,
+	DEFAULT_MCP_HTTP_PORT,
+	startPokiMcpHttpServer,
+	type PokiMcpHttpServerHandle,
+} from "./mcp-http-server.ts";
 import {
 	areCellsEmpty,
 	clearTargetCells,
@@ -38,6 +48,21 @@ interface ManifestEntry extends QuoteRow {
 	index: number;
 	file: string;
 	date: string;
+}
+
+function getPositionalArgs(args: string[], valueFlags: Set<string>): string[] {
+	const positionals: string[] = [];
+	for (let i = 0; i < args.length; i += 1) {
+		const arg = args[i]!;
+		if (arg.startsWith("--")) {
+			if (!arg.includes("=") && valueFlags.has(arg)) {
+				i += 1;
+			}
+			continue;
+		}
+		positionals.push(arg);
+	}
+	return positionals;
 }
 
 function getFlag(args: string[], name: string): string | undefined {
@@ -285,6 +310,331 @@ async function runTestCommand(args: string[]): Promise<void> {
 	}
 }
 
+async function runPairCommand(args: string[]): Promise<void> {
+	const sub = args[0] ?? "create";
+	const authDir = resolveAuthDir(getFlag(args, "--auth-dir"));
+	const asJson = hasFlag(args, "--json");
+	const store = new AuthStore({ authDir });
+
+	if (sub === "create" || sub === "code") {
+		const label = getFlag(args, "--label") ?? "paired-device";
+		const ttlRaw = Number(getFlag(args, "--ttl") ?? String(DEFAULT_PAIRING_CODE_TTL_SECONDS));
+		const ttlSeconds = Number.isFinite(ttlRaw) ? ttlRaw : DEFAULT_PAIRING_CODE_TTL_SECONDS;
+		const created = store.createPairingCode({ label, ttlSeconds });
+		if (asJson) {
+			console.log(JSON.stringify(created, null, 2));
+		} else {
+			console.log(`One-time pairing code: ${created.code}`);
+			console.log(`Label: ${created.label}`);
+			console.log(`Expires at: ${created.expiresAt}`);
+			console.log("Enter this code on the device once to obtain a Bearer token.");
+		}
+		return;
+	}
+
+	if (sub === "list") {
+		const tokens = store.listTokens();
+		if (asJson) {
+			console.log(JSON.stringify({ ok: true, authDir, tokens }, null, 2));
+		} else if (tokens.length === 0) {
+			console.log("No paired devices.");
+		} else {
+			for (const token of tokens) {
+				const revokedSuffix = token.revokedAt ? ` revokedAt=${token.revokedAt}` : "";
+				console.log(`${token.id}  [${token.status}]  label=${token.label}  createdAt=${token.createdAt}${revokedSuffix}`);
+			}
+		}
+		return;
+	}
+
+	if (sub === "revoke") {
+		if (hasFlag(args, "--all")) {
+			const count = store.revokeAllTokens();
+			if (asJson) {
+				console.log(JSON.stringify({ ok: true, revokedCount: count }, null, 2));
+			} else {
+				console.log(`Revoked ${count} active token(s).`);
+			}
+			return;
+		}
+		const tokenId = getPositionalArgs(args.slice(1), new Set(["--auth-dir"]))[0];
+		if (!tokenId) {
+			throw new Error("Specify a token ID or --all. Usage: poki-cli pair revoke <tokenId | --all>");
+		}
+		const res = store.revokeToken(tokenId);
+		if (!res.ok) {
+			throw new Error(`No paired token found with id '${tokenId}'.`);
+		}
+		if (asJson) {
+			console.log(JSON.stringify({ ok: true, tokenId, alreadyRevoked: res.alreadyRevoked }, null, 2));
+		} else {
+			console.log(res.alreadyRevoked ? `Token ${tokenId} was already revoked.` : `Revoked token ${tokenId}.`);
+		}
+		return;
+	}
+
+	throw new Error(`Unknown pair subcommand '${sub}'. Use: create | list | revoke.`);
+}
+
+async function runServeCommand(args: string[]): Promise<void> {
+	const socketPath = resolveDaemonSocketPath(getFlag(args, "--socket"));
+	const authDir = resolveAuthDir(getFlag(args, "--auth-dir"));
+	const host = getFlag(args, "--host") ?? DEFAULT_MCP_HTTP_HOST;
+	const portRaw = Number(getFlag(args, "--port") ?? String(DEFAULT_MCP_HTTP_PORT));
+	if (!Number.isInteger(portRaw) || portRaw < 0 || portRaw > 65535) {
+		throw new Error(`Invalid --port '${getFlag(args, "--port") ?? ""}'.`);
+	}
+	const serviceName = getFlag(args, "--service-name");
+	const logFilePath = getFlag(args, "--log-file");
+	const bonjour = !hasFlag(args, "--no-bonjour");
+
+	if (!hasFlag(args, "--no-auto-daemon")) {
+		await startDaemonDetached({ socketPath });
+	}
+
+	const auditLogger = createAuditLogger({
+		logFilePath,
+		writeToStderr: true,
+	});
+	const handle = await startPokiMcpHttpServer({
+		host,
+		port: portRaw,
+		daemonSocketPath: socketPath,
+		authDir,
+		bonjour,
+		serviceName,
+		auditLogger,
+	});
+
+	const lanIp = host === "0.0.0.0" || host === "::" ? detectLanIpv4Address() : host;
+	console.log(
+		JSON.stringify(
+			{
+				event: "mcp_http_ready",
+				host: handle.host,
+				port: handle.port,
+				mcpUrl: `http://${lanIp}:${handle.port}${handle.mcpPath}`,
+				pairUrl: `http://${lanIp}:${handle.port}${handle.pairPath}`,
+				bonjour: handle.bonjour
+					? {
+							serviceName: handle.bonjour.serviceName,
+							serviceType: handle.bonjour.serviceType,
+							domain: handle.bonjour.domain,
+						}
+					: null,
+				authDir: handle.authDir,
+				daemonSocketPath: handle.daemonSocketPath,
+			},
+			null,
+			2,
+		),
+	);
+
+	const onSignal = () => {
+		void handle.close().finally(() => process.exit(0));
+	};
+	process.once("SIGINT", onSignal);
+	process.once("SIGTERM", onSignal);
+}
+
+async function runTestMcpCommand(args: string[]): Promise<void> {
+	const socketPath = resolveDaemonSocketPath(getFlag(args, "--socket"));
+	const modeRaw = getFlag(args, "--mode") ?? "background";
+	if (modeRaw !== "background" && modeRaw !== "demo") {
+		throw new Error(`Invalid --mode '${modeRaw}'. Use 'background' or 'demo'.`);
+	}
+	const mode: ExecutionMode = modeRaw;
+	const runsCount = Math.max(1, Math.min(10, Number(getFlag(args, "--runs") ?? "10")));
+	const restartDaemon = hasFlag(args, "--restart-daemon");
+	const keepOpen = hasFlag(args, "--keep-open");
+	const enableBonjour = !hasFlag(args, "--no-bonjour");
+	const jsonOutPath = getFlag(args, "--json");
+	const host = getFlag(args, "--host") ?? DEFAULT_MCP_HTTP_HOST;
+	const portRaw = Number(getFlag(args, "--port") ?? "0");
+	if (!Number.isInteger(portRaw) || portRaw < 0 || portRaw > 65535) {
+		throw new Error(`Invalid --port '${getFlag(args, "--port") ?? ""}'.`);
+	}
+
+	const manifestPath = path.join(POKI_CLI_ROOT, "fixtures", "quotes-manifest.json");
+	const fixtureNumbersPath = path.join(POKI_CLI_ROOT, "fixtures", "quotes-demo.numbers");
+	const manifest = (JSON.parse(readFileSync(manifestPath, "utf8")) as ManifestEntry[]).slice(0, runsCount);
+	const numbersTarget: NumbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, sheetIndex: 1, tableIndex: 1 };
+
+	const runTempDir = mkdtempSync(path.join(os.tmpdir(), "poki-cli-mcp-test-"));
+	const numbersDocPath = path.join(runTempDir, DEFAULT_NUMBERS_DOC_NAME);
+	const authDir = getFlag(args, "--auth-dir") ? resolveAuthDir(getFlag(args, "--auth-dir")) : path.join(runTempDir, "auth");
+	copyFileSync(fixtureNumbersPath, numbersDocPath);
+
+	if (restartDaemon) {
+		await stopDaemon(socketPath);
+	}
+	const health = await startDaemonDetached({ socketPath });
+
+	const ctx = createStandaloneContext(POKI_CLI_ROOT);
+	applyExecutionMode("background");
+
+	let httpServer: PokiMcpHttpServerHandle | undefined;
+	const runRecords: Array<{
+		trial: number;
+		fixtureFile: string;
+		expected: QuoteRow;
+		preClearVerifiedEmpty: boolean;
+		openEmailMs: number;
+		clientToFirstActionStartMs: number;
+		clientTotalMs: number;
+		daemonResult: TransferQuoteResult;
+		independentReadback: ReturnType<typeof readbackNumbersCells>;
+		independentComparison: ReturnType<typeof compareRowCellByCell>;
+		frontBefore: string;
+		frontAfter: string;
+		focusPreserved: boolean;
+		passed: boolean;
+	}> = [];
+
+	let listedToolNames: string[] = [];
+	let mcpUrl = "";
+	let bonjourInfo: { serviceName: string; serviceType: string; domain: string; port: number } | null = null;
+
+	try {
+		httpServer = await startPokiMcpHttpServer({
+			host,
+			port: portRaw,
+			daemonSocketPath: socketPath,
+			authDir,
+			bonjour: enableBonjour,
+			serviceName: `Poki-CLI-Bench-${process.pid}`,
+		});
+
+		const lanIp = host === "0.0.0.0" || host === "::" ? detectLanIpv4Address() : host;
+		const baseUrl = `http://${lanIp}:${httpServer.port}`;
+		mcpUrl = `${baseUrl}${httpServer.mcpPath}`;
+		bonjourInfo = httpServer.bonjour
+			? {
+					serviceName: httpServer.bonjour.serviceName,
+					serviceType: httpServer.bonjour.serviceType,
+					domain: httpServer.bonjour.domain,
+					port: httpServer.bonjour.port,
+				}
+			: null;
+
+		const store = new AuthStore({ authDir });
+		const pairing = store.createPairingCode({ label: "mcp-bench-client" });
+		const exchanged = await exchangePairingCodeOverHttp(baseUrl, pairing.code, "mcp-bench-client");
+		if (!exchanged.ok || !exchanged.token) {
+			throw new Error(`Failed to pair test MCP client: ${exchanged.errorCode ?? exchanged.statusCode}`);
+		}
+
+		const mcpClient = await connectPokiMcpHttpClient({ mcpUrl, token: exchanged.token });
+		try {
+			const tools = await mcpClient.listTools();
+			listedToolNames = tools.map((t) => t.name);
+			if (!listedToolNames.includes(TRANSFER_LATEST_QUOTE_TOOL.name)) {
+				throw new Error(`Expected ${TRANSFER_LATEST_QUOTE_TOOL.name} in MCP tools/list, got: ${listedToolNames.join(", ")}`);
+			}
+
+			await ensureNumbersDocOpen(numbersDocPath, numbersTarget, ctx);
+			await closeDemoMailWindows(ctx);
+
+			for (const fixture of manifest) {
+				const cleared = clearTargetCells(numbersTarget);
+				const preRb = readbackNumbersCells(numbersTarget);
+				const preEmpty = cleared.ok && preRb.ok && areCellsEmpty(preRb.cells);
+				if (!preEmpty) {
+					throw new Error(`Pre-clear check failed before trial ${fixture.index}: ${JSON.stringify(preRb)}`);
+				}
+
+				const emlPath = path.join(POKI_CLI_ROOT, "fixtures", fixture.file);
+				const opened = await openDemoMailWindow(emlPath, ctx, { expectedTitleSubstr: fixture.ref });
+
+				const frontBefore = getFrontmostApp();
+				const outcome = await mcpClient.callTransferLatestQuote({
+					mode,
+					numbersDocName: numbersTarget.docName,
+				});
+				const frontAfter = getFrontmostApp();
+
+				const independentReadback = readbackNumbersCells(numbersTarget);
+				const independentComparison = compareRowCellByCell(independentReadback.cells, fixture);
+				const passed = Boolean(
+					!outcome.isError &&
+						outcome.toolResult.ok &&
+						outcome.toolResult.verification === "verified" &&
+						independentComparison.allExact,
+				);
+
+				await closeDemoMailWindows(ctx, [opened.pid]);
+
+				const stepSummary = outcome.toolResult.steps.map((s) => `${s.step}=${s.verification}`).join(", ");
+				console.log(
+					`[mcp trial ${fixture.index}/${manifest.length}] mode=${mode} file=${fixture.file} ok=${passed} firstAction=${outcome.clientToFirstActionStartMs}ms total=${outcome.clientTotalMs}ms focusSame=${frontBefore === frontAfter} steps=[${stepSummary}]`,
+				);
+
+				runRecords.push({
+					trial: fixture.index,
+					fixtureFile: fixture.file,
+					expected: { ref: fixture.ref, vendor: fixture.vendor, item: fixture.item, amount: fixture.amount },
+					preClearVerifiedEmpty: preEmpty,
+					openEmailMs: opened.openMs,
+					clientToFirstActionStartMs: outcome.clientToFirstActionStartMs,
+					clientTotalMs: outcome.clientTotalMs,
+					daemonResult: outcome.toolResult,
+					independentReadback,
+					independentComparison,
+					frontBefore,
+					frontAfter,
+					focusPreserved: frontBefore === frontAfter,
+					passed,
+				});
+			}
+		} finally {
+			await mcpClient.close().catch(() => undefined);
+		}
+	} finally {
+		await closeDemoMailWindows(ctx).catch(() => undefined);
+		if (!keepOpen) {
+			clearTargetCells(numbersTarget);
+			closeNumbersDocument(numbersTarget);
+		}
+		await httpServer?.close().catch(() => undefined);
+		await shutdownComputerUseSession().catch(() => undefined);
+		if (!keepOpen) {
+			rmSync(runTempDir, { recursive: true, force: true });
+		}
+	}
+
+	const passCount = runRecords.filter((r) => r.passed).length;
+	const focusPreservedCount = runRecords.filter((r) => r.focusPreserved).length;
+	const firstActionStats = computeLatencyStats(runRecords.map((r) => r.clientToFirstActionStartMs));
+	const totalStats = computeLatencyStats(runRecords.map((r) => r.clientTotalMs));
+
+	const summary = {
+		transport: "streamable-http-mcp",
+		mcpUrl,
+		bonjour: bonjourInfo,
+		listedTools: listedToolNames,
+		mode,
+		restartedDaemon: restartDaemon,
+		daemonPid: health.pid,
+		runs: runRecords.length,
+		passCount,
+		focusPreservedCount,
+		clientToFirstActionStartMs: firstActionStats,
+		clientTotalMs: totalStats,
+	};
+
+	const report = { timestamp: new Date().toISOString(), summary, runs: runRecords };
+	if (jsonOutPath) {
+		writeFileSync(path.resolve(jsonOutPath), `${JSON.stringify(report, null, 2)}\n`, "utf8");
+	}
+
+	console.log("=== Poki CLI MCP HTTP Test Summary ===");
+	console.log(JSON.stringify(summary, null, 2));
+
+	if (passCount !== runRecords.length) {
+		process.exitCode = 1;
+	}
+}
+
 async function main(): Promise<void> {
 	const args = process.argv.slice(2);
 	const cmd = args[0];
@@ -298,9 +648,14 @@ async function main(): Promise<void> {
 				"  daemon start [--foreground] [--socket <path>]",
 				"  daemon stop [--socket <path>]",
 				"  daemon status [--socket <path>]",
+				"  serve [--host 0.0.0.0] [--port 47210] [--socket <path>] [--auth-dir <dir>] [--service-name <name>] [--no-bonjour] [--log-file <path>]",
+				"  pair create [--label <name>] [--ttl <seconds>] [--auth-dir <dir>] [--json]",
+				"  pair list [--auth-dir <dir>] [--json]",
+				"  pair revoke <tokenId | --all> [--auth-dir <dir>] [--json]",
 				"  tools [--socket <path>]",
 				"  run transfer-quote [--mode background|demo] [--doc <name>] [--socket <path>]",
 				"  test [--runs 10] [--mode background|demo] [--restart-daemon] [--keep-open] [--json <path>] [--socket <path>]",
+				"  test-mcp [--runs 10] [--mode background|demo] [--host 0.0.0.0] [--port 0] [--restart-daemon] [--keep-open] [--no-bonjour] [--json <path>] [--socket <path>]",
 			].join("\n"),
 		);
 		return;
@@ -308,6 +663,16 @@ async function main(): Promise<void> {
 
 	if (cmd === "daemon") {
 		await runDaemonCommand(args.slice(1));
+		return;
+	}
+
+	if (cmd === "serve") {
+		await runServeCommand(args.slice(1));
+		return;
+	}
+
+	if (cmd === "pair") {
+		await runPairCommand(args.slice(1));
 		return;
 	}
 
@@ -329,6 +694,11 @@ async function main(): Promise<void> {
 
 	if (cmd === "test") {
 		await runTestCommand(args.slice(1));
+		return;
+	}
+
+	if (cmd === "test-mcp") {
+		await runTestMcpCommand(args.slice(1));
 		return;
 	}
 

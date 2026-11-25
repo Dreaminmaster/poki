@@ -5,6 +5,7 @@ Persistent macOS daemon and local CLI for deterministic cross-application deskto
 ## Architecture
 
 - **Daemon (`src/daemon.ts`)**: Listens on a local Unix domain socket (`~/.cache/poki-cli/daemon.sock` by default), pre-warms the macOS helper connection, Vision OCR framework (`VNRecognizeTextRequest`), and AppleScript runtime during startup, serializes desktop mutations, and exposes only high-level task tools (`transfer_latest_quote`).
+- **Streamable HTTP MCP Server (`src/mcp-http-server.ts`, `src/auth-store.ts`, `src/bonjour.ts`, `src/audit-log.ts`)**: Exposes a LAN-only standard Streamable HTTP MCP endpoint (`POST /mcp`) using the official MCP TypeScript SDK (`@modelcontextprotocol/server`, `@modelcontextprotocol/node`). Forwards only high-level daemon task tools (`transfer_latest_quote`), requires a paired `Authorization: Bearer <token>` on every `/mcp` request, stores only salted SHA-256 secret hashes in `0600` files inside a `0700` directory, supports one-time pairing codes (`POST /pair/exchange`) and immediate revocation without restarting, and advertises `_poki-cli._tcp` via macOS native Bonjour (`dns-sd -R`, independent from `_poki._tcp`).
 - **UI Observation & Guard (`vendor/pi-computer-use/src/`, `src/state-guard.ts`)**: Adapts the MIT-licensed TypeScript runtime from `injaneity/pi-computer-use` (`main@67e9e2f`) to run directly against the installed `~/Applications/pi-computer-use.app` (`bridge.sock`, protocol v6/v7) without rebuilding or re-signing the helper bundle. Rejects stale `stateId` mutations on both resource epoch mismatch and live semantic content drift with zero clicks dispatched.
 - **Demo Email Viewer (`demo-mail-viewer/`)**: Isolated native macOS AppKit `.eml` viewer (`com.poki.demo-mail-viewer`) launched in background (`open -g`) so demo workflows never open a real Mail inbox.
 - **Apple Numbers Adapter (`src/numbers.ts`, `src/demo-writer.ts`, `input-source/`)**:
@@ -35,6 +36,17 @@ node src/cli.ts run transfer-quote --mode demo
 # Run the 10-trial end-to-end verification command (restarts daemon to check warmup)
 node src/cli.ts test --runs 10 --mode background --restart-daemon
 node src/cli.ts test --runs 10 --mode demo --restart-daemon
+
+# Start the LAN Streamable HTTP MCP server with Bonjour (_poki-cli._tcp)
+node src/cli.ts serve --host 0.0.0.0 --port 47210
+
+# Create a one-time pairing code, list paired devices, or revoke a token immediately
+node src/cli.ts pair create --label "iPhone"
+node src/cli.ts pair list
+node src/cli.ts pair revoke <tokenId>
+
+# Run the 10-trial LAN Streamable HTTP MCP client verification
+node src/cli.ts test-mcp --runs 10 --mode background --restart-daemon
 ```
 
 ## Tests
@@ -43,4 +55,4 @@ node src/cli.ts test --runs 10 --mode demo --restart-daemon
 npm test
 ```
 
-Runs strict TypeScript typechecking (`tsc --noEmit`), unit tests, and live macOS regression tests covering stale `stateId` rejection and mid-run target window closure.
+Runs strict TypeScript typechecking (`tsc --noEmit`), unit tests, live macOS daemon regression tests (stale `stateId` rejection and mid-run target window closure), HTTP Bearer authentication and one-time pairing regression tests, and live Bonjour (`dns-sd`) discovery verification.
