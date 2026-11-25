@@ -1,0 +1,30 @@
+{
+  "probe": "v6_helper_capabilities_readonly",
+  "timestamp": "2026-11-25T09:04:50.005Z",
+  "helperAppBundle": "~/Applications/pi-computer-use.app",
+  "protocolVersion": 6,
+  "architectureVersion": 1,
+  "permissions": {
+    "accessibility": true,
+    "screenRecording": true,
+    "screenRecordingCapturable": true
+  },
+  "switches": {
+    "ghostCursorOverlay": {
+      "supportedInV6": true,
+      "toggleMechanism": "Per-request boolean 'cursorOverlay' on act/actBatch (defaults to true in bridge.swift); configured via PI_COMPUTER_USE_CURSOR_OVERLAY=0/1 or cursor_overlay in config; suppressed when headless=true."
+    },
+    "activityGlow": {
+      "supportedInV6": false,
+      "liveProbeResponse": {
+        "error": {
+          "code": "unknown_command",
+          "message": "Unknown command 'setActivityGlow'"
+        },
+        "ok": false,
+        "id": "cap_3"
+      },
+      "upstreamRequirement": "setActivityGlow and ActivityGlowController were introduced in protocol v7 (main@67e9e2f). Enabling screen-edge glow without overwriting the existing signed helper app requires installing a separate helper bundle with a distinct CFBundleIdentifier and granting Accessibility and Screen Recording permissions to it."
+    }
+  }
+}

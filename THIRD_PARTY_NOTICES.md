@@ -162,3 +162,7 @@ The desktop app and its core crate ([desktop/](desktop/), AGPL-3.0-only) are wri
 - **Apple root certificate.** `desktop/core/certs/AppleRootCA.der` is Apple Inc.'s public root certificate, used only to pin TLS to Apple's hosts.
 - **Type.** Geist by Vercel, SIL Open Font License 1.1 ([desktop/app/public/fonts/LICENSE-Geist.txt](desktop/app/public/fonts/LICENSE-Geist.txt)).
 - **Shell.** [Tauri 2](https://tauri.app) (MIT/Apache-2.0) with its opener, dialog, clipboard-manager and log plugins; window-vibrancy (MIT); React (MIT); Vite (MIT). Rust crate licences are listed by `cargo license` in `desktop/`.
+
+## pi-computer-use
+
+`poki-cli/vendor/pi-computer-use/` vendors the source tree of [injaneity/pi-computer-use](https://github.com/injaneity/pi-computer-use) at commit `67e9e2f77643f84605b738a3198048a88e92190e` (`main@67e9e2f`), copyright 2026 Zane Chee, under the [MIT license](third_party/LICENSE.pi-computer-use). Each vendored source file retains its upstream origin and MIT license header. `poki-cli/probe/` also installs `@injaneity/pi-computer-use@0.5.1` (MIT) for protocol-v6 probe experiments.

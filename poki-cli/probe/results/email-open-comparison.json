@@ -1,0 +1,80 @@
+{
+  "benchmark": "demo_email_open_methods",
+  "timestamp": "2026-11-25T09:06:00.010Z",
+  "fixture": "fixtures/quote-01.eml",
+  "recommended": "demo_mail_viewer_app",
+  "results": [
+    {
+      "method": "mail_app_eml",
+      "openCommand": "open -g -b com.apple.mail <eml>",
+      "openMs": 1366.19,
+      "focusPreserved": true,
+      "totalMailWindows": 2,
+      "demoWindowFound": false,
+      "nonDemoWindowCount": 2,
+      "exposesRealInboxOrNonDemoUI": true,
+      "semanticReadMs": null,
+      "semanticReadOk": false,
+      "parsedQuote": null,
+      "screenshotSaved": null,
+      "verdict": "reject_privacy_exposure"
+    },
+    {
+      "method": "quicklook_qlmanage",
+      "openCommand": "qlmanage -p <eml>",
+      "openMs": 2003.61,
+      "focusPreserved": false,
+      "demoWindowFound": false,
+      "nonDemoWindowCount": 0,
+      "exposesRealInboxOrNonDemoUI": false,
+      "semanticReadMs": null,
+      "semanticReadOk": false,
+      "parsedQuote": null,
+      "screenshotSaved": null,
+      "verdict": "reject_invisible_to_ax_find_roots",
+      "note": "qlmanage runs as an unbundled CLI process (bundleID=NULL), so pi-computer-use listApps/listWindows/find_roots cannot discover or observe it."
+    },
+    {
+      "method": "textedit_eml",
+      "openCommand": "open -g -b com.apple.TextEdit <eml>",
+      "openMs": 234.64,
+      "focusPreserved": true,
+      "demoWindowFound": true,
+      "nonDemoWindowCount": 0,
+      "exposesRealInboxOrNonDemoUI": false,
+      "semanticReadMs": 41.18,
+      "semanticReadOk": true,
+      "parsedQuote": {
+        "ref": "QT-9101",
+        "vendor": "Northstar Components",
+        "item": "Optical Lidar Module",
+        "amount": "4820.00",
+        "complete": true
+      },
+      "screenshotSaved": "local-only (outside repo)",
+      "verdict": "usable_fallback_raw_headers",
+      "note": "Zero inbox risk and fast semantic AX readback, but displays raw RFC-822 headers (MIME-Version, Message-ID) in monospace text rather than an email UI."
+    },
+    {
+      "method": "demo_mail_viewer_app",
+      "openCommand": "open -g -n DemoMailViewer.app --args <eml>",
+      "openMs": 428.44,
+      "focusPreserved": true,
+      "demoWindowFound": true,
+      "nonDemoWindowCount": 0,
+      "exposesRealInboxOrNonDemoUI": false,
+      "semanticReadMs": 77.46,
+      "semanticReadOk": true,
+      "parsedQuote": {
+        "ref": "QT-9101",
+        "vendor": "Northstar Components",
+        "item": "Optical Lidar Module",
+        "amount": "4820.00",
+        "complete": true
+      },
+      "screenshotSaved": "local-only (outside repo)",
+      "verdict": "recommended",
+      "note": "Isolated native Swift AppKit .eml viewer with zero Mail account access, clean mail message layout for camera recording, background launch with zero focus theft, and fast pure-semantic AX readback."
+    }
+  ]
+}
