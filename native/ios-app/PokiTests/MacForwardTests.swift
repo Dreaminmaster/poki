@@ -1,0 +1,615 @@
+import Foundation
+import XCTest
+@testable import Poki
+
+private final class ScriptedMacTransport: MacForwardHTTPTransport, @unchecked Sendable {
+    struct RecordedRequest {
+        let method: String
+        let url: URL
+        let headers: [String: String]
+        let body: Data
+    }
+
+    private let lock = NSLock()
+    private var _requests: [RecordedRequest] = []
+    private let handler: (RecordedRequest) throws -> (Data, HTTPURLResponse)
+
+    var requests: [RecordedRequest] { lock.withLock { _requests } }
+
+    init(handler: @escaping (RecordedRequest) throws -> (Data, HTTPURLResponse)) {
+        self.handler = handler
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let recorded = RecordedRequest(
+            method: request.httpMethod ?? "GET",
+            url: request.url!,
+            headers: request.allHTTPHeaderFields ?? [:],
+            body: request.httpBody ?? Data()
+        )
+        lock.withLock { _requests.append(recorded) }
+        return try handler(recorded)
+    }
+
+    static func jsonResponse(url: URL, status: Int, object: [String: Any], headers: [String: String] = [:]) -> (Data, HTTPURLResponse) {
+        let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+        var allHeaders = ["Content-Type": "application/json; charset=utf-8"]
+        for (key, value) in headers { allHeaders[key] = value }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: allHeaders)!
+        return (data, response)
+    }
+
+    static func sseResponse(url: URL, status: Int = 200, object: [String: Any], headers: [String: String] = [:]) -> (Data, HTTPURLResponse) {
+        let jsonData = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+        let line = "event: message\ndata: " + String(decoding: jsonData, as: UTF8.self) + "\n\n"
+        var allHeaders = ["Content-Type": "text/event-stream"]
+        for (key, value) in headers { allHeaders[key] = value }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: allHeaders)!
+        return (Data(line.utf8), response)
+    }
+}
+
+private final class MacForwardOpenAIStub: URLProtocol {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var _capturedRealtimeSession: [String: Any]?
+    nonisolated(unsafe) private static var _capturedLiveSession: [String: Any]?
+
+    static var capturedRealtimeSession: [String: Any]? { lock.withLock { _capturedRealtimeSession } }
+    static var capturedLiveSession: [String: Any]? { lock.withLock { _capturedLiveSession } }
+
+    static func reset() {
+        lock.withLock {
+            _capturedRealtimeSession = nil
+            _capturedLiveSession = nil
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host() == "api.openai.com"
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let data = readBody(request)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let path = request.url?.path() ?? ""
+        let body: String
+        if path.hasSuffix("/realtime/client_secrets") {
+            Self.lock.withLock { Self._capturedRealtimeSession = json?["session"] as? [String: Any] }
+            body = #"{"value":"ek_mac_forward_test"}"#
+        } else if path.hasSuffix("/live/sessions") {
+            Self.lock.withLock { Self._capturedLiveSession = json?["session"] as? [String: Any] }
+            body = #"{"transport":{"sdp":"sdp-live-mac-answer"}}"#
+        } else {
+            body = #"{}"#
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    private func readBody(_ request: URLRequest) -> Data {
+        if let body = request.httpBody, !body.isEmpty { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var out = Data()
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            out.append(buffer, count: count)
+        }
+        return out
+    }
+}
+
+@MainActor
+final class MacForwardTests: XCTestCase {
+    private var isolated: IsolatedTestStorage!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        isolated = try IsolatedTestStorage(prefix: "mac-forward")
+    }
+
+    override func tearDownWithError() throws {
+        try isolated?.tearDown()
+        isolated = nil
+        try super.tearDownWithError()
+    }
+
+    func testMacForwardConfigPersistsTokenOnlyInKeychainAndRedactsSecrets() throws {
+        let fixtureToken = "poki_0000000000000001.fixture-token-redacted"
+        XCTAssertNil(MacForwardEndpoint(string: "ftp://192.168.1.10:47210/mcp"))
+        XCTAssertNil(MacForwardEndpoint(string: "http://user:pass@192.168.1.10:47210/mcp"))
+        XCTAssertNil(MacForwardEndpoint(string: "http://192.168.1.10:47210/mcp?token=abc"))
+        XCTAssertNil(MacForwardConfig(urlString: "http://192.168.1.10:47210", token: "bad\r\nX-Injected: 1"))
+        XCTAssertNil(MacForwardConfig(urlString: "http://192.168.1.10:47210", token: "   "))
+
+        let normalized = try XCTUnwrap(MacForwardConfig(urlString: "http://192.168.1.10:47210/", token: fixtureToken, label: "Studio Mac"))
+        XCTAssertEqual(normalized.endpoint.mcpURL.absoluteString, "http://192.168.1.10:47210/mcp")
+        XCTAssertEqual(normalized.endpoint.pairExchangeURL?.absoluteString, "http://192.168.1.10:47210/pair/exchange")
+        XCTAssertFalse(normalized.description.contains(fixtureToken))
+        XCTAssertFalse(VoiceDirect.scrubSecrets("Auth failed with \(fixtureToken) and Bearer \(fixtureToken)").contains(fixtureToken))
+
+        try MacForwardStore.save(normalized, in: isolated.storage)
+        XCTAssertEqual(MacForwardStore.load(in: isolated.storage), normalized)
+
+        let defaultsDump = isolated.defaults.dictionaryRepresentation().description
+        XCTAssertFalse(defaultsDump.contains(fixtureToken), "Bearer token must never be stored in UserDefaults")
+
+        MacForwardStore.clear(in: isolated.storage)
+        XCTAssertNil(MacForwardStore.load(in: isolated.storage))
+    }
+
+    func testMacForwardDiscoversAndForwardsToolsThroughVoiceDirectAndVoiceModel() async throws {
+        let storage = isolated.storage
+        XCTAssertEqual(
+            (VoiceDirect.session(in: storage)["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String },
+            VoiceDirect.localTools
+        )
+        XCTAssertFalse((VoiceDirect.session(in: storage)["instructions"] as? String ?? "").contains("# Mac"))
+
+        let fixtureBearer = "poki_0000000000000002.fixture-bearer-token"
+        let config = try XCTUnwrap(MacForwardConfig(urlString: "http://192.168.1.42:47210/mcp", token: fixtureBearer, label: "Studio"))
+        try MacForwardStore.save(config, in: storage)
+        try ModelKeys.save("sk-test", for: .openai, storage: storage)
+        VoiceDirect.setEnabled(true, in: storage)
+
+        var receivedArguments: [String: Any]?
+        let transport = ScriptedMacTransport { request in
+            XCTAssertEqual(request.url.absoluteString, "http://192.168.1.42:47210/mcp")
+            XCTAssertEqual(request.headers["Authorization"], "Bearer \(fixtureBearer)")
+            XCTAssertNil(request.headers["Origin"])
+            let body = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any]
+            let method = body?["method"] as? String ?? ""
+            let id = body?["id"] as? Int ?? 1
+            switch method {
+            case "initialize":
+                return ScriptedMacTransport.sseResponse(
+                    url: request.url,
+                    object: [
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": [
+                            "protocolVersion": "2025-06-18",
+                            "capabilities": ["tools": [:]],
+                            "serverInfo": ["name": "poki-cli", "version": "0.1.0"],
+                        ],
+                    ]
+                )
+            case "tools/list":
+                return ScriptedMacTransport.sseResponse(
+                    url: request.url,
+                    object: [
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": [
+                            "tools": [
+                                [
+                                    "name": "transfer_latest_quote",
+                                    "description": "Transfer the latest quote from demo mail into Numbers and verify readback.",
+                                    "inputSchema": [
+                                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                        "type": "object",
+                                        "properties": [
+                                            "mode": ["type": "string", "enum": ["background", "demo"]],
+                                            "numbersDocName": ["type": "string"],
+                                        ],
+                                        "additionalProperties": false,
+                                    ],
+                                ],
+                                [
+                                    "name": "read_spreadsheet_cell",
+                                    "description": "Read one cell from the demo spreadsheet on Mac.",
+                                    "inputSchema": [
+                                        "type": "object",
+                                        "properties": ["cell": ["type": "string"]],
+                                        "required": ["cell"],
+                                    ],
+                                ],
+                                [
+                                    "name": "look",
+                                    "description": "Inspect the active Mac window.",
+                                    "inputSchema": ["type": "object", "properties": [:]],
+                                ],
+                            ],
+                        ],
+                    ]
+                )
+            case "tools/call":
+                let params = body?["params"] as? [String: Any]
+                let toolName = params?["name"] as? String
+                receivedArguments = params?["arguments"] as? [String: Any]
+                if toolName == "read_spreadsheet_cell" {
+                    return ScriptedMacTransport.jsonResponse(
+                        url: request.url,
+                        status: 200,
+                        object: [
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": [
+                                "content": [["type": "text", "text": #"{"ok":true,"cell":"A2","value":"QT-9101"}"#]],
+                                "isError": false,
+                            ],
+                        ]
+                    )
+                }
+                return ScriptedMacTransport.sseResponse(
+                    url: request.url,
+                    object: [
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": [
+                            "content": [["type": "text", "text": #"{"ok":true,"status":"completed","verification":"verified","cells":{"A2":"QT-9101","B2":"Northstar Components","C2":"Optical Lidar Module","D2":"4820.00"},"focusPreserved":true}"#]],
+                            "isError": false,
+                        ],
+                    ]
+                )
+            default:
+                XCTFail("Unexpected MCP method: \(method)")
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 400, object: [:])
+            }
+        }
+
+        URLProtocol.registerClass(MacForwardOpenAIStub.self)
+        MacForwardOpenAIStub.reset()
+        defer { URLProtocol.unregisterClass(MacForwardOpenAIStub.self) }
+
+        let marker = UUID().uuidString
+        AppLog.shared.add("test", marker)
+
+        let time = FakeTime()
+        var fakeLink: FakeConnection!
+        let voice = VoiceModel(
+            clearTap: { _, _, _ in .clear },
+            phoneTool: { _, _, _ in ("phone tool should not be called", true, nil) },
+            connection: { onEvent, onClosed in
+                let link = FakeConnection()
+                link.onEvent = onEvent
+                link.onClosed = onClosed
+                fakeLink = link
+                return link
+            },
+            time: time.clock,
+            storage: storage
+        )
+        voice.macForward = MacForwardRuntime(client: MacForwardClient(transport: transport))
+
+        await voice.start(microphone: false)
+        defer { voice.stop() }
+        fakeLink.play(["type": "session.created"])
+        await time.settle()
+
+        let capturedSession = try XCTUnwrap(MacForwardOpenAIStub.capturedRealtimeSession)
+        let sessionTools = try XCTUnwrap(capturedSession["tools"] as? [[String: Any]])
+        let toolNames = sessionTools.compactMap { $0["name"] as? String }
+        XCTAssertTrue(toolNames.contains("transfer_latest_quote"), "Mac tool must be registered in voice session tools: \(toolNames)")
+        XCTAssertTrue(toolNames.contains("read_spreadsheet_cell"))
+        XCTAssertTrue(toolNames.contains("mac_look"), "Colliding Mac tool name must be disambiguated without overriding phone look")
+        let transferTool = try XCTUnwrap(sessionTools.first { $0["name"] as? String == "transfer_latest_quote" })
+        let transferParams = try XCTUnwrap(transferTool["parameters"] as? [String: Any])
+        XCTAssertNil(transferParams["$schema"], "$schema must be stripped for OpenAI Realtime compatibility")
+        let instructions = try XCTUnwrap(capturedSession["instructions"] as? String)
+        XCTAssertTrue(instructions.contains("# Mac"))
+
+        fakeLink.play([
+            "type": "response.output_item.done",
+            "item": [
+                "type": "function_call",
+                "call_id": "call-read-cell",
+                "name": "read_spreadsheet_cell",
+                "arguments": #"{"cell":"A2"}"#,
+            ],
+        ])
+        await time.settle()
+
+        XCTAssertEqual(receivedArguments?["cell"] as? String, "A2")
+        let readOutputEvent = try XCTUnwrap(fakeLink.sent.first {
+            ($0["item"] as? [String: Any])?["call_id"] as? String == "call-read-cell"
+        })
+        let readOutputText = try XCTUnwrap((readOutputEvent["item"] as? [String: Any])?["output"] as? String)
+        XCTAssertTrue(readOutputText.contains("QT-9101"), readOutputText)
+        XCTAssertEqual(voice.calls.first(where: { $0.id == "call-read-cell" })?.state, .done)
+
+        fakeLink.play([
+            "type": "response.output_item.done",
+            "item": [
+                "type": "function_call",
+                "call_id": "call-transfer-quote",
+                "name": "transfer_latest_quote",
+                "arguments": #"{"mode":"background","numbersDocName":"quotes-demo.numbers"}"#,
+            ],
+        ])
+        await time.settle()
+
+        XCTAssertEqual(receivedArguments?["mode"] as? String, "background")
+        XCTAssertEqual(receivedArguments?["numbersDocName"] as? String, "quotes-demo.numbers")
+        let transferOutputEvent = try XCTUnwrap(fakeLink.sent.first {
+            ($0["item"] as? [String: Any])?["call_id"] as? String == "call-transfer-quote"
+        })
+        let transferOutputText = try XCTUnwrap((transferOutputEvent["item"] as? [String: Any])?["output"] as? String)
+        XCTAssertTrue(transferOutputText.contains("Northstar Components"), transferOutputText)
+        XCTAssertTrue(transferOutputText.contains("4820.00"), transferOutputText)
+        XCTAssertEqual(voice.calls.first(where: { $0.id == "call-transfer-quote" })?.state, .done)
+
+        let liveSDP = try await VoiceDirect.exchangeLiveOffer("sdp-offer", model: "gpt-live-1.1", apiKey: "sk-test", macTools: voice.macForward.sessionSnapshot)
+        XCTAssertEqual(liveSDP, "sdp-live-mac-answer")
+        let liveSession = try XCTUnwrap(MacForwardOpenAIStub.capturedLiveSession)
+        let liveBackendTools = try XCTUnwrap(((liveSession["delegation"] as? [String: Any])?["responses"] as? [String: Any])?["tools"] as? [[String: Any]])
+        XCTAssertTrue(liveBackendTools.contains { $0["name"] as? String == "transfer_latest_quote" })
+
+        let logs = AppLog.shared.lines.drop(while: { !$0.hasSuffix(marker) }).joined(separator: "\n")
+        XCTAssertFalse(logs.contains(fixtureBearer), "Bearer token must never appear in AppLog")
+    }
+
+    func testMacForwardFailureModesReportHonestlyWithoutFakingSuccessOrRetryingOtherHosts() async throws {
+        let storage = isolated.storage
+        let configuredURL = "http://192.168.1.99:47210/mcp"
+        let fixtureBearer = "poki_0000000000000003.fixture-failure-token"
+        try ModelKeys.save("sk-test", for: .openai, storage: storage)
+        VoiceDirect.setEnabled(true, in: storage)
+
+        URLProtocol.registerClass(MacForwardOpenAIStub.self)
+        defer { URLProtocol.unregisterClass(MacForwardOpenAIStub.self) }
+
+        let marker = UUID().uuidString
+        AppLog.shared.add("test", marker)
+
+        do {
+            try MacForwardStore.save(try XCTUnwrap(MacForwardConfig(urlString: configuredURL, token: fixtureBearer)), in: storage)
+            let unreachableTransport = ScriptedMacTransport { _ in
+                throw URLError(.cannotConnectToHost)
+            }
+            let time = FakeTime()
+            var fakeLink: FakeConnection!
+            let voice = VoiceModel(
+                clearTap: { _, _, _ in .clear },
+                phoneTool: { _, _, _ in ("unused", false, nil) },
+                connection: { onEvent, onClosed in
+                    let link = FakeConnection()
+                    link.onEvent = onEvent
+                    link.onClosed = onClosed
+                    fakeLink = link
+                    return link
+                },
+                time: time.clock,
+                storage: storage
+            )
+            voice.macForward = MacForwardRuntime(client: MacForwardClient(transport: unreachableTransport))
+
+            await voice.start(microphone: false)
+            fakeLink.play(["type": "session.created"])
+            await time.settle()
+
+            XCTAssertEqual(voice.macForward.sessionSnapshot.registeredToolNames, [MacForwardSessionSnapshot.fallbackToolName])
+            fakeLink.play([
+                "type": "response.output_item.done",
+                "item": [
+                    "type": "function_call",
+                    "call_id": "call-down",
+                    "name": MacForwardSessionSnapshot.fallbackToolName,
+                    "arguments": #"{"request":"transfer latest quote"}"#,
+                ],
+            ])
+            await time.settle()
+
+            let call = try XCTUnwrap(voice.calls.first(where: { $0.id == "call-down" }))
+            XCTAssertEqual(call.state, .failed)
+            XCTAssertTrue(call.output.contains("Could not connect to the paired Mac"), call.output)
+            XCTAssertFalse(call.output.contains(fixtureBearer))
+            XCTAssertTrue(unreachableTransport.requests.allSatisfy { $0.url.absoluteString == configuredURL },
+                          "Must never retry any address other than the configured Mac URL")
+            XCTAssertEqual(unreachableTransport.requests.count, 2, "One discovery attempt and one call-time probe only")
+            voice.stop()
+        }
+
+        do {
+            let wrongFixture = "poki_0000000000000000.fixture-wrong-token"
+            try MacForwardStore.save(try XCTUnwrap(MacForwardConfig(urlString: configuredURL, token: wrongFixture)), in: storage)
+            let authFailTransport = ScriptedMacTransport { request in
+                ScriptedMacTransport.jsonResponse(
+                    url: request.url,
+                    status: 401,
+                    object: ["jsonrpc": "2.0", "error": ["code": -32001, "message": "Unauthorized"], "id": NSNull()]
+                )
+            }
+            let time = FakeTime()
+            var fakeLink: FakeConnection!
+            let voice = VoiceModel(
+                clearTap: { _, _, _ in .clear },
+                phoneTool: { _, _, _ in ("unused", false, nil) },
+                connection: { onEvent, onClosed in
+                    let link = FakeConnection()
+                    link.onEvent = onEvent
+                    link.onClosed = onClosed
+                    fakeLink = link
+                    return link
+                },
+                time: time.clock,
+                storage: storage
+            )
+            voice.macForward = MacForwardRuntime(client: MacForwardClient(transport: authFailTransport))
+
+            await voice.start(microphone: false)
+            fakeLink.play(["type": "session.created"])
+            await time.settle()
+
+            fakeLink.play([
+                "type": "response.output_item.done",
+                "item": [
+                    "type": "function_call",
+                    "call_id": "call-wrong-token",
+                    "name": MacForwardSessionSnapshot.fallbackToolName,
+                    "arguments": #"{"request":"read cell"}"#,
+                ],
+            ])
+            await time.settle()
+
+            let call = try XCTUnwrap(voice.calls.first(where: { $0.id == "call-wrong-token" }))
+            XCTAssertEqual(call.state, .failed)
+            XCTAssertTrue(call.output.contains("HTTP 401"), call.output)
+            XCTAssertTrue(call.output.localizedCaseInsensitiveContains("unauthorized") || call.output.localizedCaseInsensitiveContains("authorization"), call.output)
+            XCTAssertFalse(call.output.contains(wrongFixture))
+            XCTAssertTrue(authFailTransport.requests.allSatisfy { $0.url.absoluteString == configuredURL })
+            voice.stop()
+        }
+
+        do {
+            try MacForwardStore.save(try XCTUnwrap(MacForwardConfig(urlString: configuredURL, token: fixtureBearer)), in: storage)
+            let revokeTransport = ScriptedMacTransport { request in
+                let body = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any]
+                let method = body?["method"] as? String ?? ""
+                let id = body?["id"] as? Int ?? 1
+                switch method {
+                case "initialize":
+                    return ScriptedMacTransport.jsonResponse(url: request.url, status: 200, object: [
+                        "jsonrpc": "2.0", "id": id, "result": ["protocolVersion": "2025-06-18", "capabilities": ["tools": [:]]],
+                    ])
+                case "tools/list":
+                    return ScriptedMacTransport.jsonResponse(url: request.url, status: 200, object: [
+                        "jsonrpc": "2.0", "id": id,
+                        "result": ["tools": [["name": "transfer_latest_quote", "description": "Transfer quote", "inputSchema": ["type": "object", "properties": [:]]]]],
+                    ])
+                default:
+                    return ScriptedMacTransport.jsonResponse(url: request.url, status: 401, object: [
+                        "jsonrpc": "2.0", "error": ["code": -32001, "message": "Unauthorized"], "id": NSNull(),
+                    ])
+                }
+            }
+            let time = FakeTime()
+            var fakeLink: FakeConnection!
+            let voice = VoiceModel(
+                clearTap: { _, _, _ in .clear },
+                phoneTool: { _, _, _ in ("unused", false, nil) },
+                connection: { onEvent, onClosed in
+                    let link = FakeConnection()
+                    link.onEvent = onEvent
+                    link.onClosed = onClosed
+                    fakeLink = link
+                    return link
+                },
+                time: time.clock,
+                storage: storage
+            )
+            voice.macForward = MacForwardRuntime(client: MacForwardClient(transport: revokeTransport))
+
+            await voice.start(microphone: false)
+            fakeLink.play(["type": "session.created"])
+            await time.settle()
+
+            fakeLink.play([
+                "type": "response.output_item.done",
+                "item": [
+                    "type": "function_call",
+                    "call_id": "call-revoked",
+                    "name": "transfer_latest_quote",
+                    "arguments": "{}",
+                ],
+            ])
+            await time.settle()
+
+            let call = try XCTUnwrap(voice.calls.first(where: { $0.id == "call-revoked" }))
+            XCTAssertEqual(call.state, .failed)
+            XCTAssertTrue(call.output.contains("HTTP 401"), call.output)
+            XCTAssertTrue(call.output.contains("revoked"), call.output)
+            XCTAssertFalse(call.output.contains(fixtureBearer))
+            XCTAssertTrue(revokeTransport.requests.allSatisfy { $0.url.absoluteString == configuredURL })
+
+            let countBeforeUnpair = revokeTransport.requests.count
+            MacForwardStore.clear(in: storage)
+            fakeLink.play([
+                "type": "response.output_item.done",
+                "item": [
+                    "type": "function_call",
+                    "call_id": "call-unpaired",
+                    "name": "transfer_latest_quote",
+                    "arguments": "{}",
+                ],
+            ])
+            await time.settle()
+            let unpairedCall = try XCTUnwrap(voice.calls.first(where: { $0.id == "call-unpaired" }))
+            XCTAssertEqual(unpairedCall.state, .failed)
+            XCTAssertTrue(unpairedCall.output.contains("No paired Mac"), unpairedCall.output)
+            XCTAssertEqual(revokeTransport.requests.count, countBeforeUnpair)
+            voice.stop()
+        }
+
+        do {
+            try MacForwardStore.save(try XCTUnwrap(MacForwardConfig(urlString: configuredURL, token: fixtureBearer)), in: storage)
+            let redirectTransport = ScriptedMacTransport { request in
+                ScriptedMacTransport.jsonResponse(
+                    url: request.url,
+                    status: 302,
+                    object: [:],
+                    headers: ["Location": "http://10.0.0.5:47210/mcp"]
+                )
+            }
+            let client = MacForwardClient(transport: redirectTransport)
+            do {
+                _ = try await client.discoverTools(config: try XCTUnwrap(MacForwardStore.load(in: storage)), reservedNames: [])
+                XCTFail("Expected redirect to be blocked")
+            } catch let error as MacForwardError {
+                XCTAssertEqual(error, .redirectBlocked(host: "192.168.1.99:47210"))
+            }
+            XCTAssertEqual(redirectTransport.requests.count, 1)
+            XCTAssertEqual(redirectTransport.requests[0].url.absoluteString, configuredURL)
+        }
+
+        let logs = AppLog.shared.lines.drop(while: { !$0.hasSuffix(marker) }).joined(separator: "\n")
+        XCTAssertFalse(logs.contains(fixtureBearer), "Bearer token must never leak into AppLog")
+        XCTAssertFalse(logs.contains("fixture-wrong-token"), "Wrong Bearer token must never leak into AppLog")
+    }
+
+    func testPairingCodeExchangeSavesValidatedMacForwardConfigAndRejectsReuse() async throws {
+        let storage = isolated.storage
+        let mintedFixture = "poki_0000000000000004.fixture-paired-token"
+        let pairingCode = "ABCD-EFGH-JKLM"
+        var exchangedOnce = false
+
+        let transport = ScriptedMacTransport { request in
+            XCTAssertEqual(request.url.absoluteString, "http://192.168.1.103:47210/pair/exchange")
+            XCTAssertNil(request.headers["Origin"], "Pairing request must not include an Origin header")
+            if !exchangedOnce {
+                exchangedOnce = true
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 200, object: [
+                    "ok": true,
+                    "token": mintedFixture,
+                    "tokenId": "0000000000000004",
+                    "label": "Test iPhone",
+                    "mcpPath": "/mcp",
+                ])
+            }
+            return ScriptedMacTransport.jsonResponse(url: request.url, status: 401, object: [
+                "ok": false,
+                "errorCode": "code_already_used",
+                "errorMessage": "Pairing code rejected.",
+            ])
+        }
+
+        let voice = VoiceModel(
+            clearTap: { _, _, _ in .clear },
+            phoneTool: { _, _, _ in ("unused", false, nil) },
+            storage: storage
+        )
+        voice.macForward = MacForwardRuntime(client: MacForwardClient(transport: transport))
+
+        let baseURL = try XCTUnwrap(URL(string: "http://192.168.1.103:47210"))
+        let saved = try await voice.pairMacForward(baseURL: baseURL, code: pairingCode, label: "Test iPhone")
+        XCTAssertEqual(saved.endpoint.mcpURL.absoluteString, "http://192.168.1.103:47210/mcp")
+        XCTAssertEqual(saved.token, mintedFixture)
+        XCTAssertEqual(voice.macForwardConfig, saved)
+
+        do {
+            _ = try await voice.pairMacForward(baseURL: baseURL, code: pairingCode, label: "Second iPhone")
+            XCTFail("Expected reused pairing code to be rejected")
+        } catch let error as MacForwardError {
+            XCTAssertEqual(error, .pairingRejected(code: "code_already_used", statusCode: 401))
+        }
+    }
+}
