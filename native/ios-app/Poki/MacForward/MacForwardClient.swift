@@ -374,7 +374,12 @@ final class MacForwardClient: Sendable {
         return MacForwardWire.parseCallToolResult(result, toolName: remoteName)
     }
 
-    func exchangePairingCode(baseURL: URL, code: String, label: String = "iPhone") async throws -> MacForwardConfig {
+    func exchangePairingCode(
+        baseURL: URL,
+        code: String,
+        label: String = "iPhone",
+        fallbackMacName: String? = nil
+    ) async throws -> MacForwardConfig {
         guard let endpoint = MacForwardEndpoint(url: baseURL),
               let pairURL = endpoint.pairExchangeURL else {
             throw MacForwardError.invalidEndpoint("invalid base URL")
@@ -402,9 +407,19 @@ final class MacForwardClient: Sendable {
         if let mcpPath, !mcpPath.isEmpty {
             components?.path = mcpPath.hasPrefix("/") ? mcpPath : "/\(mcpPath)"
         }
+        let serverMacName = (json?["macName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedFallback = fallbackMacName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedLabel: String?
+        if let serverMacName, !serverMacName.isEmpty {
+            resolvedLabel = serverMacName
+        } else if let cleanedFallback, !cleanedFallback.isEmpty {
+            resolvedLabel = cleanedFallback
+        } else {
+            resolvedLabel = (json?["label"] as? String) ?? label
+        }
         guard let finalURL = components?.url,
               let finalEndpoint = MacForwardEndpoint(url: finalURL),
-              let config = MacForwardConfig(endpoint: finalEndpoint, token: token, label: json?["label"] as? String ?? label) else {
+              let config = MacForwardConfig(endpoint: finalEndpoint, token: token, label: resolvedLabel) else {
             throw MacForwardError.protocolError("invalid pairing response payload")
         }
         return config

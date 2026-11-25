@@ -391,8 +391,10 @@ struct RootView: View {
             FirstRunGuide(link: $welcomeLink, done: { welcoming = false })
                 .logStartupAppearance(.welcome)
                 .modifier(LinkAskAlert())
+                .modifier(MacPairingStatusBanner())
         }
         .modifier(LinkAskAlert(active: !welcoming))
+        .modifier(MacPairingStatusBanner(active: !welcoming))
         .task {
             LoopbackShortcut.shared.start(model: model)
             InProcessProbe.shared.startFromLaunchArguments(model: model)
@@ -482,6 +484,15 @@ struct RootView: View {
         AppLog.shared.add("app", "opened by link poki://\(url.host() ?? "")")
         // Pairing is not interrupted: it stays on the pairing step, where the PIN is.
         guard !model.pairingUnderWay else { return }
+        if MacForwardPairingLink.isPairingLink(url) {
+            if whatsNewOpen { whatsNewOpen = false }
+            if !welcoming {
+                detailsOpen = false
+                show(.chat)
+            }
+            _ = model.voice.handleMacPairingLink(url)
+            return
+        }
         let opening = model.open(link: url)
         guard opening != .ignored else { return }
         // During the first run a pairing file or a setup link opens its step there; nothing else moves.

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 enum MacForwardSessionSnapshot: Equatable, Sendable {
     case unpaired
@@ -63,14 +64,74 @@ enum MacForwardSessionSnapshot: Equatable, Sendable {
     }
 }
 
+@Observable
 @MainActor
 final class MacForwardRuntime {
-    var client: MacForwardClient
+    @ObservationIgnored var client: MacForwardClient
     private(set) var sessionSnapshot: MacForwardSessionSnapshot = .unpaired
-    private var registeredSessionTools: Set<String> = []
+    private(set) var pairingStatus: MacForwardPairingStatus = .idle
+    @ObservationIgnored private var registeredSessionTools: Set<String> = []
+    @ObservationIgnored private var pairingGeneration = 0
+    @ObservationIgnored private var activePairingTask: Task<MacForwardPairingStatus, Never>?
+    @ObservationIgnored private var autoDismissTask: Task<Void, Never>?
 
     init(client: MacForwardClient = MacForwardClient()) {
         self.client = client
+    }
+
+    func setPairingStatus(_ status: MacForwardPairingStatus, autoDismissAfter: Duration? = nil) {
+        pairingGeneration += 1
+        let generation = pairingGeneration
+        activePairingTask?.cancel()
+        activePairingTask = nil
+        autoDismissTask?.cancel()
+        autoDismissTask = nil
+        pairingStatus = status
+        scheduleAutoDismissIfNeeded(for: status, generation: generation, after: autoDismissAfter)
+    }
+
+    func runPairingTask(
+        initialStatus: MacForwardPairingStatus,
+        autoDismissAfter: Duration? = .seconds(8),
+        operation: @escaping @MainActor () async -> MacForwardPairingStatus
+    ) -> Task<MacForwardPairingStatus, Never> {
+        pairingGeneration += 1
+        let generation = pairingGeneration
+        activePairingTask?.cancel()
+        autoDismissTask?.cancel()
+        autoDismissTask = nil
+        pairingStatus = initialStatus
+
+        let task = Task<MacForwardPairingStatus, Never> { @MainActor in
+            let outcome = await operation()
+            guard !Task.isCancelled, self.pairingGeneration == generation else {
+                return outcome
+            }
+            self.pairingStatus = outcome
+            self.activePairingTask = nil
+            self.scheduleAutoDismissIfNeeded(for: outcome, generation: generation, after: autoDismissAfter)
+            return outcome
+        }
+        activePairingTask = task
+        return task
+    }
+
+    func dismissPairingStatus() {
+        setPairingStatus(.idle)
+    }
+
+    private func scheduleAutoDismissIfNeeded(
+        for status: MacForwardPairingStatus,
+        generation: Int,
+        after duration: Duration?
+    ) {
+        guard case .connected = status, let duration else { return }
+        autoDismissTask = Task { @MainActor in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled, self.pairingGeneration == generation else { return }
+            self.pairingStatus = .idle
+            self.autoDismissTask = nil
+        }
     }
 
     var reservedPhoneToolNames: Set<String> {

@@ -14,6 +14,8 @@ struct MacForwardEndpoint: Equatable, Sendable {
               let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = components.host, !host.isEmpty,
+              !host.utf8.contains(where: { $0 <= 0x20 || $0 == 0x7F }),
+              components.port.map({ (1...65535).contains($0) }) ?? true,
               components.user == nil,
               components.password == nil,
               components.query == nil,
@@ -70,6 +72,10 @@ struct MacForwardConfig: Equatable, Sendable, CustomStringConvertible, CustomDeb
     init?(urlString: String, token: String, label: String? = nil) {
         guard let endpoint = MacForwardEndpoint(string: urlString) else { return nil }
         self.init(endpoint: endpoint, token: token, label: label)
+    }
+
+    var displayName: String {
+        label ?? endpoint.displayHost
     }
 
     var description: String {

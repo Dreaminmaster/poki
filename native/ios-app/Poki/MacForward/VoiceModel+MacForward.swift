@@ -18,10 +18,63 @@ extension VoiceModel {
         return config
     }
 
-    func pairMacForward(baseURL: URL, code: String, label: String = "iPhone") async throws -> MacForwardConfig {
-        let config = try await macForward.client.exchangePairingCode(baseURL: baseURL, code: code, label: label)
+    @discardableResult
+    func pairMacForward(
+        baseURL: URL,
+        code: String,
+        label: String = "iPhone",
+        fallbackMacName: String? = nil
+    ) async throws -> MacForwardConfig {
+        let config = try await macForward.client.exchangePairingCode(
+            baseURL: baseURL,
+            code: code,
+            label: label,
+            fallbackMacName: fallbackMacName
+        )
         try MacForwardStore.save(config, in: macForwardStorage)
         return config
+    }
+
+    @discardableResult
+    func handleMacPairingLink(
+        _ url: URL,
+        autoDismissAfter: Duration? = .seconds(8)
+    ) -> Task<MacForwardPairingStatus, Never>? {
+        switch MacForwardPairingLink.parse(url) {
+        case .notPairingLink:
+            return nil
+        case .invalid(let linkError):
+            let failure = MacForwardPairingFailure.link(linkError)
+            macForward.setPairingStatus(.failed(failure))
+            AppLog.shared.add("voice", "mac pairing link rejected: \(linkError)")
+            return Task { @MainActor in .failed(failure) }
+        case .valid(let link):
+            return macForward.runPairingTask(
+                initialStatus: .pairing(macName: link.displayName),
+                autoDismissAfter: autoDismissAfter
+            ) { [weak self] in
+                guard let self else { return .idle }
+                do {
+                    let config = try await self.pairMacForward(
+                        baseURL: link.baseURL,
+                        code: link.code,
+                        label: "iPhone",
+                        fallbackMacName: link.displayName
+                    )
+                    AppLog.shared.add("voice", "mac pairing succeeded with \(config.endpoint.displayHost)")
+                    return .connected(macName: config.displayName)
+                } catch {
+                    let failure = MacForwardPairingFailure.classify(error, fallbackHost: link.endpoint.displayHost)
+                    let summary = (error as? MacForwardError)?.logSummary ?? "pairing failed"
+                    AppLog.shared.add("voice", "mac pairing failed on \(link.endpoint.displayHost): \(summary)")
+                    return .failed(failure)
+                }
+            }
+        }
+    }
+
+    func dismissMacPairingStatus() {
+        macForward.dismissPairingStatus()
     }
 
     func clearMacForward() {
