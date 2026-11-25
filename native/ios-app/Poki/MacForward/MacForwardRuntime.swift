@@ -67,6 +67,7 @@ enum MacForwardSessionSnapshot: Equatable, Sendable {
 final class MacForwardRuntime {
     var client: MacForwardClient
     private(set) var sessionSnapshot: MacForwardSessionSnapshot = .unpaired
+    private var registeredSessionTools: Set<String> = []
 
     init(client: MacForwardClient = MacForwardClient()) {
         self.client = client
@@ -77,6 +78,7 @@ final class MacForwardRuntime {
     }
 
     func prepareSession(storage: PokiStorage) async -> MacForwardSessionSnapshot {
+        defer { registeredSessionTools = Set(sessionSnapshot.registeredToolNames) }
         guard let config = MacForwardStore.load(in: storage) else {
             sessionSnapshot = .unpaired
             return .unpaired
@@ -109,7 +111,7 @@ final class MacForwardRuntime {
     }
 
     func handlesTool(_ name: String) -> Bool {
-        sessionSnapshot.registeredToolNames.contains(name)
+        registeredSessionTools.contains(name)
     }
 
     func callTool(name: String, arguments: String, storage: PokiStorage) async -> PhoneAnswer {
@@ -129,7 +131,7 @@ final class MacForwardRuntime {
                 }
                 sessionSnapshot = .ready(endpoint: config.endpoint, tools: tools)
                 let names = tools.map(\.exposedName).joined(separator: ", ")
-                return ("error: The paired Mac at \(config.endpoint.displayHost) is now reachable with tools (\(names)), but no Mac action ran yet. Ask the user to repeat the request or retry on the next turn.", true, nil)
+                return ("error: The paired Mac at \(config.endpoint.displayHost) is now reachable with tools (\(names)), but this voice session cannot load new Mac tools mid-session. Nothing ran on the Mac. Tell the user honestly that the Mac is back online and ask them to end and restart the voice conversation to load the Mac tools.", true, nil)
             } catch let error as MacForwardError {
                 sessionSnapshot = .unavailable(endpoint: config.endpoint, error: error)
                 AppLog.shared.add("voice", "mac forward probe failed: \(error.logSummary)")
@@ -173,9 +175,9 @@ final class MacForwardRuntime {
     static func describeTool(_ name: String) -> String {
         switch name {
         case "transfer_latest_quote":
-            return "Running on Mac: transfer latest quote"
+            return AppLocalization.text(LocalizedStringResource("Running on Mac: transfer latest quote"))
         case MacForwardSessionSnapshot.fallbackToolName:
-            return "Checking paired Mac"
+            return AppLocalization.text(LocalizedStringResource("Checking paired Mac"))
         default:
             return name
         }

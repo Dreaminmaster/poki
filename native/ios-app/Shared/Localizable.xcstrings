@@ -30544,6 +30544,38 @@
         }
       }
     },
+    "Running on Mac: transfer latest quote" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在 Mac 上执行：转移最新报价"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在 Mac 上執行：轉移最新報價"
+          }
+        }
+      }
+    },
+    "Checking paired Mac" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检查已配对的 Mac"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在檢查已配對的 Mac"
+          }
+        }
+      }
+    },
     "An approval ran out before you answered, so that step was not done. The agent can ask again." : {
       "localizations" : {
         "zh-Hans" : {
