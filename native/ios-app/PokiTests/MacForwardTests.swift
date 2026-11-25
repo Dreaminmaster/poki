@@ -822,4 +822,265 @@ final class MacForwardTests: XCTestCase {
             XCTAssertEqual(MacForwardRuntime.describeTool("read_spreadsheet_cell"), "read_spreadsheet_cell", expected.language)
         }
     }
+
+    func testMacPairingLinkRejectsMissingOrInvalidParametersWithoutSendingRequests() async throws {
+        let storage = isolated.storage
+        let transport = ScriptedMacTransport { request in
+            XCTFail("No HTTP request may be sent for invalid or incomplete pairing link: \(request.url)")
+            return ScriptedMacTransport.jsonResponse(url: request.url, status: 500, object: [:])
+        }
+        let voice = VoiceModel(
+            clearTap: { _, _, _ in .clear },
+            phoneTool: { _, _, _ in ("unused", false, nil) },
+            storage: storage
+        )
+        voice.macForward = MacForwardRuntime(client: MacForwardClient(transport: transport))
+
+        for nonPairing in [
+            "poki://voice",
+            "poki://pairing?url=http%3A%2F%2F192.168.1.10%3A4000%2Fp.plist",
+            "https://example.com/pair-mac?url=http%3A%2F%2F192.168.1.10%3A47210&code=ABCD-EFGH-JKLM",
+        ] {
+            let url = try XCTUnwrap(URL(string: nonPairing))
+            XCTAssertNil(voice.handleMacPairingLink(url, autoDismissAfter: nil), nonPairing)
+            XCTAssertEqual(voice.macForward.pairingStatus, .idle, nonPairing)
+        }
+
+        let invalidCases: [(raw: String, expected: MacForwardPairingLinkError)] = [
+            ("poki://pair-mac", .missingURL),
+            ("poki://pair-mac?code=ABCD-EFGH-JKLM", .missingURL),
+            ("poki://pair-mac?url=&code=ABCD-EFGH-JKLM", .missingURL),
+            ("poki://pair-mac?url=ftp%3A%2F%2F192.168.1.10%3A47210&code=ABCD-EFGH-JKLM", .invalidURL),
+            ("poki://pair-mac?url=javascript%3Aalert(1)&code=ABCD-EFGH-JKLM", .invalidURL),
+            ("poki://pair-mac?url=http%3A%2F%2Fuser%3Apass%40192.168.1.10%3A47210&code=ABCD-EFGH-JKLM", .invalidURL),
+            ("poki://pair-mac?url=http%3A%2F%2F192.168.1.10%3A47210%3Fx%3D1&code=ABCD-EFGH-JKLM", .invalidURL),
+            ("poki://pair-mac?url=http%3A%2F%2F192.168.1.10%3A0&code=ABCD-EFGH-JKLM", .invalidURL),
+            ("poki://pair-mac?url=http%3A%2F%2F192.168.1.10%3A47210%2Fother%2Fpath&code=ABCD-EFGH-JKLM", .invalidURL),
+            ("poki://pair-mac?url=not-a-url&code=ABCD-EFGH-JKLM", .invalidURL),
+            ("poki://pair-mac?url=http%3A%2F%2F192.168.1.10%3A47210", .missingCode),
+            ("poki://pair-mac?url=http%3A%2F%2F192.168.1.10%3A47210&code=", .missingCode),
+            ("poki://pair-mac?url=http%3A%2F%2F192.168.1.10%3A47210&code=ab", .invalidCode),
+            ("poki://pair-mac?url=http%3A%2F%2F192.168.1.10%3A47210&code=ABCD%0D%0AX-Bad", .invalidCode),
+            ("poki://pair-mac?url=http%3A%2F%2F192.168.1.10%3A47210&code=ABCD/../../etc", .invalidCode),
+        ]
+
+        for entry in invalidCases {
+            let url = try XCTUnwrap(URL(string: entry.raw), entry.raw)
+            let task = try XCTUnwrap(voice.handleMacPairingLink(url, autoDismissAfter: nil), entry.raw)
+            let status = await task.value
+            XCTAssertEqual(status, .failed(.link(entry.expected)), entry.raw)
+            XCTAssertEqual(voice.macForward.pairingStatus, .failed(.link(entry.expected)), entry.raw)
+            XCTAssertNil(MacForwardStore.load(in: storage), entry.raw)
+        }
+
+        let existing = try XCTUnwrap(
+            MacForwardConfig(
+                urlString: "http://192.168.1.50:47210/mcp",
+                token: "poki_0000000000000006.fixture-existing-token",
+                label: "Saved Mac"
+            )
+        )
+        try MacForwardStore.save(existing, in: storage)
+        let badLink = try XCTUnwrap(URL(string: "poki://pair-mac?url=ftp%3A%2F%2Fevil.invalid&code=ABCD-EFGH-JKLM"))
+        _ = await voice.handleMacPairingLink(badLink, autoDismissAfter: nil)?.value
+        XCTAssertEqual(MacForwardStore.load(in: storage), existing)
+        XCTAssertTrue(transport.requests.isEmpty, "Invalid pairing links must never send network requests")
+    }
+
+    func testMacPairingLinkPairsOnceSavesMacNameAndRejectsReusedCodeWithoutSavingToken() async throws {
+        let storageFirst = isolated.storage
+        let isolatedSecond = try IsolatedTestStorage(prefix: "mac-forward-reuse")
+        defer { try? isolatedSecond.tearDown() }
+        let storageSecond = isolatedSecond.storage
+
+        let pairingCode = "K7M2-P9Q4-R8T6"
+        let mintedFixture = "poki_0000000000000007.fixture-qr-paired-token"
+        let pairingURL = try XCTUnwrap(
+            URL(string: "poki://pair-mac?url=http%3A%2F%2F192.168.1.103%3A47210&code=\(pairingCode)&name=Studio%20Mac")
+        )
+
+        let lock = NSLock()
+        var mode = "live"
+        var usedOnce = false
+
+        let transport = ScriptedMacTransport { request in
+            XCTAssertEqual(request.url.absoluteString, "http://192.168.1.103:47210/pair/exchange")
+            XCTAssertNil(request.headers["Origin"])
+            let currentMode = lock.withLock { mode }
+            switch currentMode {
+            case "live":
+                let isFirst = lock.withLock { () -> Bool in
+                    if !usedOnce {
+                        usedOnce = true
+                        return true
+                    }
+                    return false
+                }
+                if isFirst {
+                    return ScriptedMacTransport.jsonResponse(url: request.url, status: 200, object: [
+                        "ok": true,
+                        "token": mintedFixture,
+                        "tokenId": "0000000000000007",
+                        "label": "iPhone",
+                        "macName": "Studio Mac",
+                        "mcpPath": "/mcp",
+                    ])
+                }
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 401, object: [
+                    "ok": false,
+                    "errorCode": "code_already_used",
+                    "errorMessage": "Pairing code rejected.",
+                ])
+            case "expired":
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 401, object: [
+                    "ok": false,
+                    "errorCode": "expired_code",
+                    "errorMessage": "Pairing code rejected.",
+                ])
+            case "invalid":
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 401, object: [
+                    "ok": false,
+                    "errorCode": "invalid_code",
+                    "errorMessage": "Pairing code rejected.",
+                ])
+            case "rate_limited":
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 429, object: [
+                    "ok": false,
+                    "errorCode": "rate_limited",
+                    "errorMessage": "Too many failed pairing attempts.",
+                ])
+            case "unreachable":
+                throw URLError(.cannotConnectToHost)
+            case "redirect":
+                return ScriptedMacTransport.jsonResponse(
+                    url: request.url,
+                    status: 302,
+                    object: [:],
+                    headers: ["Location": "http://10.0.0.9:47210/pair/exchange"]
+                )
+            default:
+                XCTFail("Unexpected mode \(currentMode)")
+                return ScriptedMacTransport.jsonResponse(url: request.url, status: 500, object: [:])
+            }
+        }
+
+        let marker = UUID().uuidString
+        AppLog.shared.add("test", marker)
+
+        let voiceFirst = VoiceModel(
+            clearTap: { _, _, _ in .clear },
+            phoneTool: { _, _, _ in ("unused", false, nil) },
+            storage: storageFirst
+        )
+        voiceFirst.macForward = MacForwardRuntime(client: MacForwardClient(transport: transport))
+
+        let firstStatus = await voiceFirst.handleMacPairingLink(pairingURL, autoDismissAfter: nil)?.value
+        XCTAssertEqual(firstStatus, .connected(macName: "Studio Mac"))
+        XCTAssertEqual(voiceFirst.macForward.pairingStatus, .connected(macName: "Studio Mac"))
+        let saved = try XCTUnwrap(MacForwardStore.load(in: storageFirst))
+        XCTAssertEqual(saved.endpoint.mcpURL.absoluteString, "http://192.168.1.103:47210/mcp")
+        XCTAssertEqual(saved.token, mintedFixture)
+        XCTAssertEqual(saved.label, "Studio Mac")
+        XCTAssertFalse(isolated.defaults.dictionaryRepresentation().description.contains(mintedFixture))
+
+        let voiceSecond = VoiceModel(
+            clearTap: { _, _, _ in .clear },
+            phoneTool: { _, _, _ in ("unused", false, nil) },
+            storage: storageSecond
+        )
+        voiceSecond.macForward = MacForwardRuntime(client: MacForwardClient(transport: transport))
+
+        let secondStatus = await voiceSecond.handleMacPairingLink(pairingURL, autoDismissAfter: nil)?.value
+        XCTAssertEqual(secondStatus, .failed(.codeAlreadyUsed))
+        XCTAssertEqual(voiceSecond.macForward.pairingStatus, .failed(.codeAlreadyUsed))
+        XCTAssertNil(MacForwardStore.load(in: storageSecond), "Reused pairing code must never save a MacForwardConfig")
+        XCTAssertNil(try? Keychain.read("macForward.bearerToken", storage: storageSecond), "Reused pairing code must never save a token in Keychain")
+
+        let failureModes: [(mode: String, expected: MacForwardPairingFailure)] = [
+            ("expired", .codeExpired),
+            ("invalid", .codeInvalid),
+            ("rate_limited", .rateLimited),
+            ("unreachable", .unreachable(host: "192.168.1.103:47210")),
+            ("redirect", .redirectBlocked(host: "192.168.1.103:47210")),
+        ]
+        for entry in failureModes {
+            lock.withLock { mode = entry.mode }
+            let outcome = await voiceSecond.handleMacPairingLink(pairingURL, autoDismissAfter: nil)?.value
+            XCTAssertEqual(outcome, .failed(entry.expected), entry.mode)
+            XCTAssertNil(MacForwardStore.load(in: storageSecond), entry.mode)
+            XCTAssertNil(try? Keychain.read("macForward.bearerToken", storage: storageSecond), entry.mode)
+        }
+
+        let logs = AppLog.shared.lines.drop(while: { !$0.hasSuffix(marker) }).joined(separator: "\n")
+        XCTAssertFalse(logs.contains(pairingCode), "Pairing code must never appear in AppLog")
+        XCTAssertFalse(logs.contains(mintedFixture), "Bearer token must never appear in AppLog")
+    }
+
+    func testMacPairingFeedbackCopyFollowsPokiLanguage() {
+        let saved = AppLocalization.shared.preference
+        defer { AppLocalization.shared.preference = saved }
+
+        let cases: [(
+            language: String,
+            connected: String,
+            connecting: String,
+            failureTitle: String,
+            alreadyUsed: String,
+            expired: String,
+            unreachable: String,
+            missingURL: String,
+            invalidURL: String,
+            missingCode: String
+        )] = [
+            (
+                "en",
+                "Connected to Studio Mac",
+                "Connecting to Studio Mac…",
+                "Could Not Connect to Mac",
+                "This pairing code has already been used. Create a new code on your Mac.",
+                "This pairing code has expired. Create a new code on your Mac.",
+                "Could not connect to Mac at 192.168.1.103:47210. Make sure Poki CLI is running on the same network.",
+                "This pairing link is missing the Mac address.",
+                "This pairing link has an invalid Mac address.",
+                "This pairing link is missing the pairing code."
+            ),
+            (
+                "zh-Hans",
+                "已连接到 Studio Mac",
+                "正在连接到 Studio Mac…",
+                "无法连接到 Mac",
+                "此配对码已使用。请在 Mac 上重新生成配对码。",
+                "此配对码已过期。请在 Mac 上重新生成配对码。",
+                "无法连接到 192.168.1.103:47210 上的 Mac。请确认 Poki CLI 正在同一网络下运行。",
+                "此配对链接缺少 Mac 地址。",
+                "此配对链接中的 Mac 地址无效。",
+                "此配对链接缺少配对码。"
+            ),
+            (
+                "zh-Hant",
+                "已連線到 Studio Mac",
+                "正在連線到 Studio Mac…",
+                "無法連線到 Mac",
+                "此配對碼已使用。請在 Mac 上重新產生配對碼。",
+                "此配對碼已過期。請在 Mac 上重新產生配對碼。",
+                "無法連線到 192.168.1.103:47210 上的 Mac。請確認 Poki CLI 正在同一網路下執行。",
+                "此配對連結缺少 Mac 位址。",
+                "此配對連結中的 Mac 位址無效。",
+                "此配對連結缺少配對碼。"
+            ),
+        ]
+
+        for expected in cases {
+            AppLocalization.shared.preference = expected.language
+            XCTAssertEqual(MacForwardPairingCopy.connectedMessage(macName: "Studio Mac"), expected.connected, expected.language)
+            XCTAssertEqual(MacForwardPairingCopy.connectingMessage(macName: "Studio Mac"), expected.connecting, expected.language)
+            XCTAssertEqual(MacForwardPairingCopy.failureTitle(), expected.failureTitle, expected.language)
+            XCTAssertEqual(MacForwardPairingCopy.failureReason(.codeAlreadyUsed), expected.alreadyUsed, expected.language)
+            XCTAssertEqual(MacForwardPairingCopy.failureReason(.codeExpired), expected.expired, expected.language)
+            XCTAssertEqual(MacForwardPairingCopy.failureReason(.unreachable(host: "192.168.1.103:47210")), expected.unreachable, expected.language)
+            XCTAssertEqual(MacForwardPairingCopy.failureReason(.link(.missingURL)), expected.missingURL, expected.language)
+            XCTAssertEqual(MacForwardPairingCopy.failureReason(.link(.invalidURL)), expected.invalidURL, expected.language)
+            XCTAssertEqual(MacForwardPairingCopy.failureReason(.link(.missingCode)), expected.missingCode, expected.language)
+        }
+    }
 }
