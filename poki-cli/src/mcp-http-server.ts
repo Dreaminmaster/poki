@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomBytes } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
@@ -8,12 +9,14 @@ import { createAuditLogger, type AuditLogger } from "./audit-log.ts";
 import { AuthStore, resolveAuthDir } from "./auth-store.ts";
 import {
 	defaultBonjourServiceName,
+	detectLanIpv4Address,
 	POKI_CLI_BONJOUR_SERVICE_TYPE,
 	startBonjourAdvertisement,
 	type BonjourHandle,
 } from "./bonjour.ts";
 import { callDaemonTool, listDaemonTools } from "./client.ts";
 import { resolveDaemonSocketPath } from "./daemon.ts";
+import { clearActiveServerInfo, detectMacDisplayName, writeActiveServerInfo } from "./pair-link.ts";
 import { TRANSFER_LATEST_QUOTE_TOOL, type HighLevelToolDescriptor, type TransferQuoteRequest } from "./types.ts";
 
 export const DEFAULT_MCP_HTTP_HOST = "0.0.0.0";
@@ -46,6 +49,7 @@ export interface PokiMcpHttpServerOptions {
 	authStore?: AuthStore;
 	bonjour?: boolean;
 	serviceName?: string;
+	macName?: string;
 	auditLogger?: AuditLogger;
 	logFilePath?: string;
 }
@@ -53,6 +57,7 @@ export interface PokiMcpHttpServerOptions {
 export interface PokiMcpHttpServerHandle {
 	host: string;
 	port: number;
+	macName: string;
 	mcpPath: string;
 	pairPath: string;
 	daemonSocketPath: string;
@@ -150,6 +155,8 @@ export async function startPokiMcpHttpServer(
 ): Promise<PokiMcpHttpServerHandle> {
 	const host = options?.host?.trim() || DEFAULT_MCP_HTTP_HOST;
 	const requestedPort = options?.port ?? DEFAULT_MCP_HTTP_PORT;
+	const macName = options?.macName?.trim() || detectMacDisplayName();
+	const instanceId = randomBytes(8).toString("hex");
 	const daemonSocketPath = resolveDaemonSocketPath(options?.daemonSocketPath);
 	const authStore = options?.authStore ?? new AuthStore({ authDir: resolveAuthDir(options?.authDir) });
 	const audit =
@@ -314,6 +321,7 @@ export async function startPokiMcpHttpServer(
 				token: outcome.token,
 				tokenId: outcome.tokenId,
 				label: outcome.label,
+				macName,
 				createdAt: outcome.createdAt,
 				mcpPath: MCP_ENDPOINT_PATH,
 			});
@@ -397,6 +405,7 @@ export async function startPokiMcpHttpServer(
 
 	const addr = server.address() as AddressInfo;
 	const boundPort = addr.port;
+	const advertisedHost = host === "0.0.0.0" || host === "::" ? detectLanIpv4Address() : host;
 	const enableBonjour = options?.bonjour ?? true;
 	let bonjour: BonjourHandle | null = null;
 	if (enableBonjour) {
@@ -414,6 +423,17 @@ export async function startPokiMcpHttpServer(
 		}
 	}
 
+	writeActiveServerInfo(authStore.authDir, {
+		version: 1,
+		instanceId,
+		pid: process.pid,
+		host,
+		advertisedHost,
+		port: boundPort,
+		macName,
+		startedAt: new Date().toISOString(),
+	});
+
 	audit.log({
 		event: "server_started",
 		host,
@@ -427,6 +447,7 @@ export async function startPokiMcpHttpServer(
 	return {
 		host,
 		port: boundPort,
+		macName,
 		mcpPath: MCP_ENDPOINT_PATH,
 		pairPath: PAIR_EXCHANGE_ENDPOINT_PATH,
 		daemonSocketPath,
@@ -435,6 +456,7 @@ export async function startPokiMcpHttpServer(
 		async close(): Promise<void> {
 			if (closed) return;
 			closed = true;
+			clearActiveServerInfo(authStore.authDir, instanceId);
 			await bonjour?.stop().catch(() => undefined);
 			await mcpHandler.close().catch(() => undefined);
 			await new Promise<void>((resolve) => {

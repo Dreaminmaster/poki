@@ -40,7 +40,7 @@ node src/cli.ts test --runs 10 --mode demo --restart-daemon
 # Start the LAN Streamable HTTP MCP server with Bonjour (_poki-cli._tcp)
 node src/cli.ts serve --host 0.0.0.0 --port 47210
 
-# Create a one-time pairing code, list paired devices, or revoke a token immediately
+# Create a one-time pairing code with a scannable terminal QR code (`poki://pair-mac?...`), list paired devices, or revoke a token immediately
 node src/cli.ts pair create --label "iPhone"
 node src/cli.ts pair list
 node src/cli.ts pair revoke <tokenId>

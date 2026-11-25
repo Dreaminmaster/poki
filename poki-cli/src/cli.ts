@@ -25,6 +25,11 @@ import {
 	type PokiMcpHttpServerHandle,
 } from "./mcp-http-server.ts";
 import {
+	buildMacPairingLink,
+	renderPairingQrCode,
+	resolvePairingServerTarget,
+} from "./pair-link.ts";
+import {
 	areCellsEmpty,
 	clearTargetCells,
 	closeNumbersDocument,
@@ -320,14 +325,61 @@ async function runPairCommand(args: string[]): Promise<void> {
 		const label = getFlag(args, "--label") ?? "paired-device";
 		const ttlRaw = Number(getFlag(args, "--ttl") ?? String(DEFAULT_PAIRING_CODE_TTL_SECONDS));
 		const ttlSeconds = Number.isFinite(ttlRaw) ? ttlRaw : DEFAULT_PAIRING_CODE_TTL_SECONDS;
+		const urlOverride = getFlag(args, "--url");
+		const hostOverride = getFlag(args, "--host");
+		const portFlag = getFlag(args, "--port");
+		let portOverride: number | undefined;
+		if (portFlag !== undefined) {
+			const parsedPort = Number(portFlag);
+			if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+				throw new Error(`Invalid --port '${portFlag}'.`);
+			}
+			portOverride = parsedPort;
+		}
+		const macNameOverride = getFlag(args, "--name") ?? getFlag(args, "--mac-name");
+		const hideQr = hasFlag(args, "--no-qr");
+
+		const target = resolvePairingServerTarget({
+			authDir,
+			url: urlOverride,
+			host: hostOverride,
+			port: portOverride,
+			macName: macNameOverride,
+		});
 		const created = store.createPairingCode({ label, ttlSeconds });
+		const link = buildMacPairingLink({
+			baseUrl: target.baseUrl,
+			code: created.code,
+			macName: target.macName,
+		});
+		const qr = renderPairingQrCode(link);
+
 		if (asJson) {
-			console.log(JSON.stringify(created, null, 2));
+			console.log(
+				JSON.stringify(
+					{
+						...created,
+						macName: target.macName,
+						baseUrl: target.baseUrl,
+						link,
+						qr,
+					},
+					null,
+					2,
+				),
+			);
 		} else {
+			console.log(`Scan with iPhone Camera to pair with ${target.macName}:`);
+			if (!hideQr) {
+				console.log("");
+				console.log(qr);
+			}
+			console.log("");
+			console.log(`Pairing link: ${link}`);
 			console.log(`One-time pairing code: ${created.code}`);
+			console.log(`Server: ${target.baseUrl}`);
 			console.log(`Label: ${created.label}`);
 			console.log(`Expires at: ${created.expiresAt}`);
-			console.log("Enter this code on the device once to obtain a Bearer token.");
 		}
 		return;
 	}
@@ -385,6 +437,7 @@ async function runServeCommand(args: string[]): Promise<void> {
 		throw new Error(`Invalid --port '${getFlag(args, "--port") ?? ""}'.`);
 	}
 	const serviceName = getFlag(args, "--service-name");
+	const macName = getFlag(args, "--mac-name") ?? getFlag(args, "--name");
 	const logFilePath = getFlag(args, "--log-file");
 	const bonjour = !hasFlag(args, "--no-bonjour");
 
@@ -403,6 +456,7 @@ async function runServeCommand(args: string[]): Promise<void> {
 		authDir,
 		bonjour,
 		serviceName,
+		macName,
 		auditLogger,
 	});
 
@@ -413,6 +467,7 @@ async function runServeCommand(args: string[]): Promise<void> {
 				event: "mcp_http_ready",
 				host: handle.host,
 				port: handle.port,
+				macName: handle.macName,
 				mcpUrl: `http://${lanIp}:${handle.port}${handle.mcpPath}`,
 				pairUrl: `http://${lanIp}:${handle.port}${handle.pairPath}`,
 				bonjour: handle.bonjour
@@ -648,8 +703,8 @@ async function main(): Promise<void> {
 				"  daemon start [--foreground] [--socket <path>]",
 				"  daemon stop [--socket <path>]",
 				"  daemon status [--socket <path>]",
-				"  serve [--host 0.0.0.0] [--port 47210] [--socket <path>] [--auth-dir <dir>] [--service-name <name>] [--no-bonjour] [--log-file <path>]",
-				"  pair create [--label <name>] [--ttl <seconds>] [--auth-dir <dir>] [--json]",
+				"  serve [--host 0.0.0.0] [--port 47210] [--socket <path>] [--auth-dir <dir>] [--service-name <name>] [--mac-name <name>] [--no-bonjour] [--log-file <path>]",
+				"  pair create [--label <name>] [--ttl <seconds>] [--url <baseUrl>] [--host <host>] [--port <port>] [--name <macName>] [--no-qr] [--auth-dir <dir>] [--json]",
 				"  pair list [--auth-dir <dir>] [--json]",
 				"  pair revoke <tokenId | --all> [--auth-dir <dir>] [--json]",
 				"  tools [--socket <path>]",
