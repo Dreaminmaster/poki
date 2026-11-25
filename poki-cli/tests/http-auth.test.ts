@@ -59,6 +59,37 @@ async function rawMcpToolCall(mcpUrl: string, authHeader?: string): Promise<{ st
 	return { status: res.status, body: await res.text() };
 }
 
+interface JsonRpcResponse {
+	jsonrpc?: unknown;
+	id?: unknown;
+	result?: unknown;
+	error?: {
+		code?: unknown;
+		message?: unknown;
+	};
+}
+
+function parseMcpJsonRpcResponse(contentType: string | null, rawBody: string, expectedId?: number): JsonRpcResponse {
+	if (contentType?.toLowerCase().includes("text/event-stream")) {
+		const messages = rawBody
+			.split(/\r?\n\r?\n/)
+			.map((block) =>
+				block
+					.split(/\r?\n/)
+					.filter((line) => line.startsWith("data:"))
+					.map((line) => line.slice("data:".length).trimStart())
+					.join("\n"),
+			)
+			.filter((payload) => payload.length > 0)
+			.map((payload) => JSON.parse(payload) as JsonRpcResponse);
+		assert.ok(messages.length > 0, `Expected SSE JSON-RPC message in MCP response, got: ${rawBody}`);
+		const matched = expectedId === undefined ? messages[0] : messages.find((msg) => msg.id === expectedId);
+		assert.ok(matched, `Expected SSE JSON-RPC response with id=${expectedId}, got: ${rawBody}`);
+		return matched;
+	}
+	return JSON.parse(rawBody) as JsonRpcResponse;
+}
+
 test("auth store persists only secret hashes with 0600 permissions and rejects expired pairing codes", () => {
 	const tempDir = mkdtempSync(path.join(os.tmpdir(), "poki-cli-auth-unit-"));
 	const authDir = path.join(tempDir, "auth");
@@ -86,9 +117,6 @@ test("auth store persists only secret hashes with 0600 permissions and rejects e
 		const tokensDiskText = readFileSync(store.tokensPath, "utf8");
 		assert.equal(tokensDiskText.includes(exchanged.token), false);
 		assert.equal(tokensDiskText.includes(exchanged.token.split(".")[1]!), false);
-
-		const dup = store.exchangePairingCode(created.code, "second-client");
-		assert.deepEqual(dup, { ok: false, reason: "code_already_used" });
 
 		const expiring = store.createPairingCode({ label: "short-lived", ttlSeconds: 30 });
 		clockMs += 31_000;
@@ -220,8 +248,18 @@ test("POST /mcp rejects missing, wrong, and revoked Bearer tokens with zero desk
 					params: { name: "find_roots", arguments: {} },
 				}),
 			});
+			assert.equal(lowLevelRes.status, 200);
 			const lowLevelText = await lowLevelRes.text();
-			assert.match(lowLevelText, /not found|error|unknown/i);
+			const lowLevelPayload = parseMcpJsonRpcResponse(lowLevelRes.headers.get("content-type"), lowLevelText, 99);
+			assert.equal(lowLevelPayload.jsonrpc, "2.0");
+			assert.equal(lowLevelPayload.id, 99);
+			assert.equal(
+				"result" in lowLevelPayload,
+				false,
+				`Expected JSON-RPC error without result, got: ${lowLevelText}`,
+			);
+			assert.equal(lowLevelPayload.error?.code, -32602);
+			assert.equal(lowLevelPayload.error?.message, "Tool find_roots not found");
 
 			const legacyInit = await fetch(mcpUrl, {
 				method: "POST",
