@@ -11,8 +11,8 @@ import {
 	TRANSFER_LATEST_QUOTE_TOOL,
 	type DaemonHealth,
 	type HighLevelToolDescriptor,
-	type TransferQuoteRequest,
 } from "./types.ts";
+import { validateTransferQuoteRequest } from "./validation.ts";
 import { warmupDaemon } from "./warmup.ts";
 
 export const DEFAULT_DAEMON_SOCKET_PATH = path.join(os.homedir(), ".cache", "poki-cli", "daemon.sock");
@@ -146,10 +146,6 @@ export async function startPokiDaemon(options?: { socketPath?: string; cwd?: str
 			if (method === "POST" && url === "/tools/call") {
 				const body = await readJsonBody(req);
 				const name = typeof body.name === "string" ? body.name.trim() : "";
-				const args =
-					body.arguments && typeof body.arguments === "object" && !Array.isArray(body.arguments)
-						? (body.arguments as TransferQuoteRequest)
-						: {};
 				if (name !== TRANSFER_LATEST_QUOTE_TOOL.name) {
 					sendJson(res, 404, {
 						ok: false,
@@ -158,7 +154,18 @@ export async function startPokiDaemon(options?: { socketPath?: string; cwd?: str
 					});
 					return;
 				}
-				const result = await enqueueDesktopOp(() => runTransferLatestQuote(args, ctx, stateGuard));
+				const validated = validateTransferQuoteRequest(body.arguments);
+				if (!validated.ok) {
+					sendJson(res, 400, {
+						ok: false,
+						status: "incomplete",
+						verification: "unverified",
+						errorCode: "invalid_arguments",
+						errorMessage: validated.errorMessage,
+					});
+					return;
+				}
+				const result = await enqueueDesktopOp(() => runTransferLatestQuote(validated.value, ctx, stateGuard));
 				sendJson(res, result.ok ? 200 : 422, result);
 				return;
 			}

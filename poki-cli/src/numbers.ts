@@ -1,52 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import type { NumbersCells, NumbersTarget, QuoteRow, RowComparison, TransferErrorCode } from "./types.ts";
-import { DEFAULT_NUMBERS_DOC_NAME } from "./types.ts";
+import { validateNumbersTarget, validateQuoteRow } from "./validation.ts";
 
 const CELL_DELIM = "<<<POKI_CELL>>>";
 const TARGET_CLOSED_SENTINEL = "<<<POKI_TARGET_CLOSED>>>";
 const OSASCRIPT_TIMEOUT_MS = 10_000;
+const CLOSED_WINDOW_ERROR_RE = /Can.t get (document|window)|-1728|-1719|Application isn.t running/i;
 
-export interface NumbersOpResult {
-	ok: boolean;
-	ms: number;
-	cells: NumbersCells | null;
-	errorCode: TransferErrorCode | null;
-	errorMessage: string | null;
-}
-
-export function getFrontmostApp(): string {
-	return execFileSync("lsappinfo", ["front"], { encoding: "utf8" }).trim();
-}
-
-export function escapeAppleScriptString(value: string): string {
-	return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r|\n/g, " ");
-}
-
-function normalizeCell(raw: string): string | null {
-	const trimmed = raw.trim();
-	if (trimmed === "" || trimmed === "missing value") return null;
-	return trimmed;
-}
-
-function emptyCells(): NumbersCells {
-	return { A2: null, B2: null, C2: null, D2: null };
-}
-
-function resolveDocMatchers(docName: string): { exact: string; stripped: string } {
-	const exact = docName.trim() || DEFAULT_NUMBERS_DOC_NAME;
-	const stripped = exact.endsWith(".numbers") ? exact.slice(0, -".numbers".length) : exact;
-	return { exact, stripped };
-}
-
-export function buildFindTargetDocumentSnippet(target: NumbersTarget): string {
-	const { exact, stripped } = resolveDocMatchers(target.docName);
-	const exactEsc = escapeAppleScriptString(exact);
-	const strippedEsc = escapeAppleScriptString(stripped);
-	return `
+const FIND_TARGET_DOCUMENT_BODY = `
 	set matchedDoc to missing value
 	repeat with d in documents
 		set dName to name of d
-		if dName is "${exactEsc}" or dName is "${strippedEsc}" then
+		if dName is exactName or dName is strippedName then
 			set matchedDoc to d
 			exit repeat
 		end if
@@ -67,6 +32,157 @@ export function buildFindTargetDocumentSnippet(target: NumbersTarget): string {
 	if hasWindow is false then
 		return "${TARGET_CLOSED_SENTINEL}"
 	end if`;
+
+const SCRIPT_IS_DOC_OPEN = `
+on run argv
+	set exactName to item 1 of argv
+	set strippedName to item 2 of argv
+	if application id "com.apple.Numbers" is not running then
+		return "${TARGET_CLOSED_SENTINEL}"
+	end if
+	tell application id "com.apple.Numbers"
+${FIND_TARGET_DOCUMENT_BODY}
+		return "OPEN"
+	end tell
+end run`;
+
+const SCRIPT_WRITE_AND_READBACK = `
+on parseDecimalNumber(rawText)
+	set decSep to character 2 of (1.5 as text)
+	if decSep is not "." then
+		set AppleScript's text item delimiters to "."
+		set parts to text items of rawText
+		set AppleScript's text item delimiters to decSep
+		set rawText to parts as text
+		set AppleScript's text item delimiters to ""
+	end if
+	return rawText as number
+end parseDecimalNumber
+
+on run argv
+	set exactName to item 1 of argv
+	set strippedName to item 2 of argv
+	set sheetIdx to (item 3 of argv) as integer
+	set tableIdx to (item 4 of argv) as integer
+	set valA to item 5 of argv
+	set valB to item 6 of argv
+	set valC to item 7 of argv
+	set valD to my parseDecimalNumber(item 8 of argv)
+	if application id "com.apple.Numbers" is not running then
+		return "${TARGET_CLOSED_SENTINEL}"
+	end if
+	tell application id "com.apple.Numbers"
+${FIND_TARGET_DOCUMENT_BODY}
+		tell table tableIdx of sheet sheetIdx of matchedDoc
+			set value of cell "A2" to valA
+			set value of cell "B2" to valB
+			set value of cell "C2" to valC
+			set value of cell "D2" to valD
+			set vA to value of cell "A2"
+			set vB to value of cell "B2"
+			set vC to value of cell "C2"
+			set vD to value of cell "D2"
+			return (vA as text) & "${CELL_DELIM}" & (vB as text) & "${CELL_DELIM}" & (vC as text) & "${CELL_DELIM}" & (vD as text)
+		end tell
+	end tell
+end run`;
+
+const SCRIPT_READBACK = `
+on run argv
+	set exactName to item 1 of argv
+	set strippedName to item 2 of argv
+	set sheetIdx to (item 3 of argv) as integer
+	set tableIdx to (item 4 of argv) as integer
+	if application id "com.apple.Numbers" is not running then
+		return "${TARGET_CLOSED_SENTINEL}"
+	end if
+	tell application id "com.apple.Numbers"
+${FIND_TARGET_DOCUMENT_BODY}
+		tell table tableIdx of sheet sheetIdx of matchedDoc
+			set vA to value of cell "A2"
+			set vB to value of cell "B2"
+			set vC to value of cell "C2"
+			set vD to value of cell "D2"
+			return (vA as text) & "${CELL_DELIM}" & (vB as text) & "${CELL_DELIM}" & (vC as text) & "${CELL_DELIM}" & (vD as text)
+		end tell
+	end tell
+end run`;
+
+const SCRIPT_CLEAR_CELLS = `
+on run argv
+	set exactName to item 1 of argv
+	set strippedName to item 2 of argv
+	set sheetIdx to (item 3 of argv) as integer
+	set tableIdx to (item 4 of argv) as integer
+	if application id "com.apple.Numbers" is not running then
+		return "${TARGET_CLOSED_SENTINEL}"
+	end if
+	tell application id "com.apple.Numbers"
+${FIND_TARGET_DOCUMENT_BODY}
+		tell table tableIdx of sheet sheetIdx of matchedDoc
+			set value of cell "A2" to ""
+			set value of cell "B2" to ""
+			set value of cell "C2" to ""
+			set value of cell "D2" to ""
+			set vA to value of cell "A2"
+			set vB to value of cell "B2"
+			set vC to value of cell "C2"
+			set vD to value of cell "D2"
+			return (vA as text) & "${CELL_DELIM}" & (vB as text) & "${CELL_DELIM}" & (vC as text) & "${CELL_DELIM}" & (vD as text)
+		end tell
+	end tell
+end run`;
+
+const SCRIPT_CLOSE_DOC = `
+on run argv
+	set exactName to item 1 of argv
+	set strippedName to item 2 of argv
+	if application id "com.apple.Numbers" is not running then
+		return "NOT_RUNNING"
+	end if
+	tell application id "com.apple.Numbers"
+${FIND_TARGET_DOCUMENT_BODY}
+		close matchedDoc saving no
+		return "CLOSED"
+	end tell
+end run`;
+
+export interface NumbersOpResult {
+	ok: boolean;
+	ms: number;
+	cells: NumbersCells | null;
+	errorCode: TransferErrorCode | null;
+	errorMessage: string | null;
+}
+
+export function getFrontmostApp(): string {
+	return execFileSync("lsappinfo", ["front"], { encoding: "utf8" }).trim();
+}
+
+function normalizeCell(raw: string): string | null {
+	const trimmed = raw.trim();
+	if (trimmed === "" || trimmed === "missing value") return null;
+	return trimmed;
+}
+
+function emptyCells(): NumbersCells {
+	return { A2: null, B2: null, C2: null, D2: null };
+}
+
+function invalidArgsResult(errorMessage: string): NumbersOpResult {
+	return {
+		ok: false,
+		ms: 0,
+		cells: null,
+		errorCode: "invalid_arguments",
+		errorMessage,
+	};
+}
+
+function resolveDocMatchers(docName: string): { exact: string; stripped: string } {
+	const exact = docName.trim();
+	const stripped = exact.endsWith(".numbers") ? exact.slice(0, -".numbers".length) : exact;
+	return { exact, stripped };
 }
 
 function parseCellsOutput(stdout: string): { closed: boolean; cells: NumbersCells | null } {
@@ -89,9 +205,13 @@ function parseCellsOutput(stdout: string): { closed: boolean; cells: NumbersCell
 	};
 }
 
-function runAppleScript(script: string): { status: number | null; stdout: string; stderr: string; ms: number } {
+function runAppleScript(
+	script: string,
+	args: string[] = [],
+): { status: number | null; stdout: string; stderr: string; ms: number } {
 	const t0 = performance.now();
-	const res = spawnSync("osascript", ["-e", script], {
+	const res = spawnSync("osascript", ["-", ...args], {
+		input: script,
 		timeout: OSASCRIPT_TIMEOUT_MS,
 		encoding: "utf8",
 	});
@@ -110,72 +230,53 @@ export function warmupAppleScript(): { ok: boolean; ms: number; stderr: string }
 }
 
 export function isNumbersDocumentOpen(target: NumbersTarget): { open: boolean; ms: number; errorMessage: string | null } {
-	const script = `
-if application id "com.apple.Numbers" is not running then
-	return "${TARGET_CLOSED_SENTINEL}"
-end if
-tell application id "com.apple.Numbers"
-${buildFindTargetDocumentSnippet(target)}
-	return "OPEN"
-end tell`;
-	const res = runAppleScript(script);
+	const validated = validateNumbersTarget(target);
+	if (!validated.ok) {
+		return { open: false, ms: 0, errorMessage: validated.errorMessage };
+	}
+	const { exact, stripped } = resolveDocMatchers(validated.value.docName);
+	const res = runAppleScript(SCRIPT_IS_DOC_OPEN, [exact, stripped]);
 	if (res.status !== 0) {
 		return { open: false, ms: res.ms, errorMessage: res.stderr || "osascript check failed" };
 	}
 	return {
 		open: res.stdout === "OPEN",
 		ms: res.ms,
-		errorMessage: res.stdout === "OPEN" ? null : `Target Numbers window '${target.docName}' is closed.`,
+		errorMessage: res.stdout === "OPEN" ? null : `Target Numbers window '${validated.value.docName}' is closed.`,
 	};
 }
 
-/**
- * Combined write + readback in a single AppleScript execution.
- * Refuses to write if the exact target document window is closed so no other window is touched.
- */
 export function writeAndReadbackQuoteAppleScript(row: QuoteRow, target: NumbersTarget): NumbersOpResult {
-	const sheetIdx = target.sheetIndex ?? 1;
-	const tableIdx = target.tableIndex ?? 1;
-	const numericAmount = Number(row.amount);
-	if (!Number.isFinite(numericAmount)) {
-		return {
-			ok: false,
-			ms: 0,
-			cells: null,
-			errorCode: "write_failed",
-			errorMessage: `Invalid numeric quote amount: ${row.amount}`,
-		};
+	const validatedTarget = validateNumbersTarget(target);
+	if (!validatedTarget.ok) {
+		return invalidArgsResult(validatedTarget.errorMessage);
+	}
+	const validatedRow = validateQuoteRow(row);
+	if (!validatedRow.ok) {
+		return invalidArgsResult(validatedRow.errorMessage);
 	}
 
-	const script = `
-if application id "com.apple.Numbers" is not running then
-	return "${TARGET_CLOSED_SENTINEL}"
-end if
-tell application id "com.apple.Numbers"
-${buildFindTargetDocumentSnippet(target)}
-	tell table ${tableIdx} of sheet ${sheetIdx} of matchedDoc
-		set value of cell "A2" to "${escapeAppleScriptString(row.ref)}"
-		set value of cell "B2" to "${escapeAppleScriptString(row.vendor)}"
-		set value of cell "C2" to "${escapeAppleScriptString(row.item)}"
-		set value of cell "D2" to ${numericAmount}
-		set vA to value of cell "A2"
-		set vB to value of cell "B2"
-		set vC to value of cell "C2"
-		set vD to value of cell "D2"
-		return (vA as text) & "${CELL_DELIM}" & (vB as text) & "${CELL_DELIM}" & (vC as text) & "${CELL_DELIM}" & (vD as text)
-	end tell
-end tell`;
-
-	const res = runAppleScript(script);
+	const { docName, sheetIndex, tableIndex } = validatedTarget.value;
+	const { exact, stripped } = resolveDocMatchers(docName);
+	const res = runAppleScript(SCRIPT_WRITE_AND_READBACK, [
+		exact,
+		stripped,
+		String(sheetIndex),
+		String(tableIndex),
+		validatedRow.value.ref,
+		validatedRow.value.vendor,
+		validatedRow.value.item,
+		String(validatedRow.value.numericAmount),
+	]);
 	if (res.status !== 0) {
-		const closedHint = /Can.t get (document|window)|-1728|-1719|Application isn.t running/i.test(res.stderr);
+		const closedHint = CLOSED_WINDOW_ERROR_RE.test(res.stderr);
 		return {
 			ok: false,
 			ms: res.ms,
 			cells: null,
 			errorCode: closedHint ? "target_window_closed" : "write_failed",
 			errorMessage: closedHint
-				? `Target Numbers window '${target.docName}' closed during write.`
+				? `Target Numbers window '${docName}' closed during write.`
 				: res.stderr || "Numbers AppleScript write failed.",
 		};
 	}
@@ -187,7 +288,7 @@ end tell`;
 			ms: res.ms,
 			cells: null,
 			errorCode: "target_window_closed",
-			errorMessage: `Target Numbers window '${target.docName}' is closed; aborted without writing to any other window.`,
+			errorMessage: `Target Numbers window '${docName}' is closed; aborted without writing to any other window.`,
 		};
 	}
 	if (!parsed.cells) {
@@ -209,33 +310,22 @@ end tell`;
 }
 
 export function readbackNumbersCells(target: NumbersTarget): NumbersOpResult {
-	const sheetIdx = target.sheetIndex ?? 1;
-	const tableIdx = target.tableIndex ?? 1;
-	const script = `
-if application id "com.apple.Numbers" is not running then
-	return "${TARGET_CLOSED_SENTINEL}"
-end if
-tell application id "com.apple.Numbers"
-${buildFindTargetDocumentSnippet(target)}
-	tell table ${tableIdx} of sheet ${sheetIdx} of matchedDoc
-		set vA to value of cell "A2"
-		set vB to value of cell "B2"
-		set vC to value of cell "C2"
-		set vD to value of cell "D2"
-		return (vA as text) & "${CELL_DELIM}" & (vB as text) & "${CELL_DELIM}" & (vC as text) & "${CELL_DELIM}" & (vD as text)
-	end tell
-end tell`;
-
-	const res = runAppleScript(script);
+	const validatedTarget = validateNumbersTarget(target);
+	if (!validatedTarget.ok) {
+		return invalidArgsResult(validatedTarget.errorMessage);
+	}
+	const { docName, sheetIndex, tableIndex } = validatedTarget.value;
+	const { exact, stripped } = resolveDocMatchers(docName);
+	const res = runAppleScript(SCRIPT_READBACK, [exact, stripped, String(sheetIndex), String(tableIndex)]);
 	if (res.status !== 0) {
-		const closedHint = /Can.t get (document|window)|-1728|-1719|Application isn.t running/i.test(res.stderr);
+		const closedHint = CLOSED_WINDOW_ERROR_RE.test(res.stderr);
 		return {
 			ok: false,
 			ms: res.ms,
 			cells: null,
 			errorCode: closedHint ? "target_window_closed" : "write_failed",
 			errorMessage: closedHint
-				? `Target Numbers window '${target.docName}' is closed.`
+				? `Target Numbers window '${docName}' is closed.`
 				: res.stderr || "Numbers AppleScript readback failed.",
 		};
 	}
@@ -247,7 +337,7 @@ end tell`;
 			ms: res.ms,
 			cells: null,
 			errorCode: "target_window_closed",
-			errorMessage: `Target Numbers window '${target.docName}' is closed.`,
+			errorMessage: `Target Numbers window '${docName}' is closed.`,
 		};
 	}
 	return {
@@ -260,34 +350,20 @@ end tell`;
 }
 
 export function clearTargetCells(target: NumbersTarget): NumbersOpResult {
-	const sheetIdx = target.sheetIndex ?? 1;
-	const tableIdx = target.tableIndex ?? 1;
-	const script = `
-if application id "com.apple.Numbers" is not running then
-	return "${TARGET_CLOSED_SENTINEL}"
-end if
-tell application id "com.apple.Numbers"
-${buildFindTargetDocumentSnippet(target)}
-	tell table ${tableIdx} of sheet ${sheetIdx} of matchedDoc
-		set value of cell "A2" to ""
-		set value of cell "B2" to ""
-		set value of cell "C2" to ""
-		set value of cell "D2" to ""
-		set vA to value of cell "A2"
-		set vB to value of cell "B2"
-		set vC to value of cell "C2"
-		set vD to value of cell "D2"
-		return (vA as text) & "${CELL_DELIM}" & (vB as text) & "${CELL_DELIM}" & (vC as text) & "${CELL_DELIM}" & (vD as text)
-	end tell
-end tell`;
-	const res = runAppleScript(script);
+	const validatedTarget = validateNumbersTarget(target);
+	if (!validatedTarget.ok) {
+		return invalidArgsResult(validatedTarget.errorMessage);
+	}
+	const { docName, sheetIndex, tableIndex } = validatedTarget.value;
+	const { exact, stripped } = resolveDocMatchers(docName);
+	const res = runAppleScript(SCRIPT_CLEAR_CELLS, [exact, stripped, String(sheetIndex), String(tableIndex)]);
 	if (res.status !== 0) {
 		return {
 			ok: false,
 			ms: res.ms,
 			cells: null,
 			errorCode: "target_window_closed",
-			errorMessage: res.stderr || `Failed to clear target Numbers document '${target.docName}'.`,
+			errorMessage: res.stderr || `Failed to clear target Numbers document '${docName}'.`,
 		};
 	}
 	const parsed = parseCellsOutput(res.stdout);
@@ -297,7 +373,7 @@ end tell`;
 			ms: res.ms,
 			cells: null,
 			errorCode: "target_window_closed",
-			errorMessage: `Target Numbers window '${target.docName}' is closed.`,
+			errorMessage: `Target Numbers window '${docName}' is closed.`,
 		};
 	}
 	return {
@@ -310,16 +386,12 @@ end tell`;
 }
 
 export function closeNumbersDocument(target: NumbersTarget): { ok: boolean; ms: number; stderr: string } {
-	const script = `
-if application id "com.apple.Numbers" is not running then
-	return "NOT_RUNNING"
-end if
-tell application id "com.apple.Numbers"
-${buildFindTargetDocumentSnippet(target)}
-	close matchedDoc saving no
-	return "CLOSED"
-end tell`;
-	const res = runAppleScript(script);
+	const validatedTarget = validateNumbersTarget(target);
+	if (!validatedTarget.ok) {
+		return { ok: false, ms: 0, stderr: validatedTarget.errorMessage };
+	}
+	const { exact, stripped } = resolveDocMatchers(validatedTarget.value.docName);
+	const res = runAppleScript(SCRIPT_CLOSE_DOC, [exact, stripped]);
 	return { ok: res.status === 0, ms: res.ms, stderr: res.stderr };
 }
 

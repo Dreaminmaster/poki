@@ -3,6 +3,7 @@ export type ExecutionMode = "background" | "demo";
 export type VerificationStatus = "verified" | "unverified";
 
 export type TransferErrorCode =
+	| "invalid_arguments"
 	| "email_window_closed"
 	| "email_parse_failed"
 	| "target_window_closed"
@@ -205,6 +206,7 @@ export interface CheckedActionResponse {
 
 export const DEFAULT_EMAIL_BUNDLE_ID = "com.poki.demo-mail-viewer";
 export const DEFAULT_NUMBERS_DOC_NAME = "quotes-demo.numbers";
+export const MAX_NUMBERS_INDEX = 100;
 export const TRANSFER_LATEST_QUOTE_TOOL: HighLevelToolDescriptor = {
 	name: "transfer_latest_quote",
 	description:
@@ -220,6 +222,18 @@ export const TRANSFER_LATEST_QUOTE_TOOL: HighLevelToolDescriptor = {
 			numbersDocName: {
 				type: "string",
 				description: "Exact target Apple Numbers document name (default: quotes-demo.numbers).",
+			},
+			numbersSheetIndex: {
+				type: "integer",
+				minimum: 1,
+				maximum: MAX_NUMBERS_INDEX,
+				description: `1-based Apple Numbers sheet index (1..${MAX_NUMBERS_INDEX}, default: 1).`,
+			},
+			numbersTableIndex: {
+				type: "integer",
+				minimum: 1,
+				maximum: MAX_NUMBERS_INDEX,
+				description: `1-based Apple Numbers table index (1..${MAX_NUMBERS_INDEX}, default: 1).`,
 			},
 		},
 		additionalProperties: false,

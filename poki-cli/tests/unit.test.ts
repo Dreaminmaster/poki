@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { computeOutlineFingerprint, extractTextFromOutline, parseQuoteRow } from "../src/email-parser.ts";
-import {
-	areCellsEmpty,
-	buildFindTargetDocumentSnippet,
-	compareRowCellByCell,
-	escapeAppleScriptString,
-} from "../src/numbers.ts";
+import { areCellsEmpty, compareRowCellByCell } from "../src/numbers.ts";
+import { MAX_NUMBERS_INDEX } from "../src/types.ts";
+import { validateNumbersTarget, validateTransferQuoteRequest } from "../src/validation.ts";
 
 test("parseQuoteRow extracts all four fields from a demo quote email", () => {
 	const outline = {
@@ -85,10 +82,41 @@ test("computeOutlineFingerprint changes when window title or visible text change
 	assert.notEqual(hashA, hashTitleChanged);
 });
 
-test("AppleScript target-document lookup binds to exact name and escapes quotes safely", () => {
-	assert.equal(escapeAppleScriptString('Acme "North" \\ Co'), 'Acme \\"North\\" \\\\ Co');
-	const snippet = buildFindTargetDocumentSnippet({ docName: "quotes-demo.numbers" });
-	assert.match(snippet, /quotes-demo\.numbers/);
-	assert.match(snippet, /quotes-demo/);
-	assert.doesNotMatch(snippet, /\bdocument 1\b/);
+test("transfer request and Numbers target validators enforce positive bounded indices and reject unsafe payloads", () => {
+	const defaults = validateTransferQuoteRequest(undefined);
+	assert.equal(defaults.ok, true);
+	if (defaults.ok) {
+		assert.equal(defaults.value.mode, "background");
+		assert.equal(defaults.value.numbersSheetIndex, 1);
+		assert.equal(defaults.value.numbersTableIndex, 1);
+	}
+
+	const upperBound = validateTransferQuoteRequest({
+		mode: "demo",
+		numbersDocName: 'Acme "North" \\ Quotes.numbers',
+		numbersSheetIndex: MAX_NUMBERS_INDEX,
+		numbersTableIndex: 1,
+	});
+	assert.equal(upperBound.ok, true);
+
+	for (const badReq of [
+		null,
+		[],
+		"bad",
+		{ numbersSheetIndex: 0 },
+		{ numbersSheetIndex: -1 },
+		{ numbersSheetIndex: 1.5 },
+		{ numbersSheetIndex: MAX_NUMBERS_INDEX + 1 },
+		{ numbersTableIndex: "1" },
+		{ numbersTableIndex: '1 of matchedDoc\nend tell\ndo shell script "id"' },
+		{ mode: "shell" },
+		{ numbersDocName: "quotes.numbers\nend tell" },
+		{ unexpectedField: true },
+	]) {
+		assert.equal(validateTransferQuoteRequest(badReq).ok, false, JSON.stringify(badReq));
+	}
+
+	assert.equal(validateNumbersTarget({ docName: "quotes-demo.numbers", sheetIndex: 1, tableIndex: 2 }).ok, true);
+	assert.equal(validateNumbersTarget({ docName: "quotes-demo.numbers", sheetIndex: 0 }).ok, false);
+	assert.equal(validateNumbersTarget({ docName: "quotes-demo.numbers", tableIndex: MAX_NUMBERS_INDEX + 1 }).ok, false);
 });

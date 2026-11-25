@@ -12,8 +12,6 @@ import {
 } from "./numbers.ts";
 import type { StateFreshnessGuard } from "./state-guard.ts";
 import {
-	DEFAULT_EMAIL_BUNDLE_ID,
-	DEFAULT_NUMBERS_DOC_NAME,
 	type BridgeFindDetails,
 	type BridgeObserveDetails,
 	type ExecutionMode,
@@ -26,6 +24,7 @@ import {
 	type TransferQuoteRequest,
 	type TransferQuoteResult,
 } from "./types.ts";
+import { validateTransferQuoteRequest } from "./validation.ts";
 
 function buildFailureResult(args: {
 	mode: ExecutionMode;
@@ -77,23 +76,44 @@ export async function runTransferLatestQuote(
 	ctx: ExtensionContext,
 	stateGuard: StateFreshnessGuard,
 ): Promise<TransferQuoteResult> {
-	const mode: ExecutionMode = req.mode === "demo" ? "demo" : "background";
-	const emailBundleId = req.emailBundleId?.trim() || DEFAULT_EMAIL_BUNDLE_ID;
-	const numbersTarget: NumbersTarget = {
-		docName: req.numbersDocName?.trim() || DEFAULT_NUMBERS_DOC_NAME,
-		sheetIndex: req.numbersSheetIndex ?? 1,
-		tableIndex: req.numbersTableIndex ?? 1,
-	};
-
 	const tTotal0 = performance.now();
 	const focusBefore = getFrontmostApp();
 	const steps: StepReport[] = [];
 
+	const validated = validateTransferQuoteRequest(req);
+	if (!validated.ok) {
+		return buildFailureResult({
+			mode: "background",
+			errorCode: "invalid_arguments",
+			errorMessage: validated.errorMessage,
+			quote: null,
+			cells: null,
+			comparison: null,
+			steps,
+			commandToFirstActionStartMs: +(performance.now() - tTotal0).toFixed(2),
+			commandToWriteStartMs: null,
+			findEmailMs: null,
+			observeEmailMs: null,
+			verifyTargetWindowMs: null,
+			writeAndVerifyMs: null,
+			tTotal0,
+			focusBefore,
+		});
+	}
+
+	const { mode, emailBundleId, numbersDocName, numbersSheetIndex, numbersTableIndex, clientSentAtMs } =
+		validated.value;
+	const numbersTarget: NumbersTarget = {
+		docName: numbersDocName,
+		sheetIndex: numbersSheetIndex,
+		tableIndex: numbersTableIndex,
+	};
+
 	applyExecutionMode("background");
 
 	const commandToFirstActionStartMs =
-		typeof req.clientSentAtMs === "number" && Number.isFinite(req.clientSentAtMs)
-			? Math.max(0, +(Date.now() - req.clientSentAtMs).toFixed(2))
+		typeof clientSentAtMs === "number" && Number.isFinite(clientSentAtMs)
+			? Math.max(0, +(Date.now() - clientSentAtMs).toFixed(2))
 			: +(performance.now() - tTotal0).toFixed(2);
 
 	const tFind0 = performance.now();
