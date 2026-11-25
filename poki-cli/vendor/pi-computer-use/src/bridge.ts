@@ -8,7 +8,7 @@ import { access } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import type { AgentToolResult, AgentToolUpdateCallback, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, AgentToolUpdateCallback, ExtensionContext } from "./host.ts";
 import { canRetryInForeground, outcomeAfterCheck, outcomeAfterObservedValues, prepareAction, type ActionState, type PreparedAction } from "./actions.ts";
 import { cdpClickForContext, cdpDragForContext, cdpEvaluateForContext, cdpKeypressForContext, cdpMouseForContext, cdpNavigateContext, cdpScrollForContext, cdpSnapshotForContext, cdpTabForWindow, cdpTypeFocusedForContext, cdpTypeForContext, disconnectCdp, listCdpPageContexts, type CdpConsoleEntry, type CdpPageSnapshot } from "./cdp.ts";
 import { getComputerUseConfig, isBrowserUseEnabled, isHeadlessMode, loadComputerUseConfig } from "./config.ts";
@@ -2318,6 +2318,30 @@ function makeToolExecutor<P, D>(tool: string, perform: (params: P, signal?: Abor
 			throw boundToolError(tool, error);
 		}
 	};
+}
+
+export function getSavedStateMeta(stateId: string): {
+	stateId: string;
+	resourceKey: string;
+	epoch: number;
+	currentEpoch: number;
+	target?: CurrentTarget;
+} | undefined {
+	const record = savedStates.get(stateId);
+	if (!record) return undefined;
+	return {
+		stateId: record.stateId,
+		resourceKey: record.resourceKey,
+		epoch: record.epoch,
+		currentEpoch: resourceScheduler.epoch(record.resourceKey),
+		target: record.value.kind === "desktop" ? { ...record.value.target } : undefined,
+	};
+}
+
+export function invalidateResourceEpoch(resourceKey: string): number {
+	const nextEpoch = resourceScheduler.epoch(resourceKey) + 1;
+	resourceScheduler.restoreEpoch(resourceKey, nextEpoch);
+	return nextEpoch;
 }
 
 export const executeFind = makeToolExecutor("find_roots", performListWindows);

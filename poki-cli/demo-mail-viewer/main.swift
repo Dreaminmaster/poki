@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 struct ParsedEmail {
@@ -38,9 +39,24 @@ struct ParsedEmail {
 final class DemoMailDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow?
     let emlPath: String
+    private var subjectLabel: NSTextField?
+    private var fromLabel: NSTextField?
+    private var toLabel: NSTextField?
+    private var dateLabel: NSTextField?
+    private var bodyView: NSTextView?
+    private var reloadSignalSource: DispatchSourceSignal?
 
     init(emlPath: String) {
         self.emlPath = emlPath
+    }
+
+    private func applyEmail(_ email: ParsedEmail) {
+        window?.title = email.subject
+        subjectLabel?.stringValue = email.subject
+        fromLabel?.stringValue = "From: \(email.from)"
+        toLabel?.stringValue = "To: \(email.to)"
+        dateLabel?.stringValue = "Date: \(email.date)"
+        bodyView?.string = email.body
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -52,7 +68,6 @@ final class DemoMailDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        win.title = email.subject
         win.backgroundColor = NSColor.windowBackgroundColor
 
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
@@ -72,10 +87,15 @@ final class DemoMailDelegate: NSObject, NSApplicationDelegate {
             return field
         }
 
-        headerView.addSubview(makeLabel(email.subject, frame: NSRect(x: 24, y: 98, width: 592, height: 28), font: .systemFont(ofSize: 18, weight: .semibold), color: .labelColor, id: "mail.subject"))
-        headerView.addSubview(makeLabel("From: \(email.from)", frame: NSRect(x: 24, y: 70, width: 592, height: 20), font: .systemFont(ofSize: 13, weight: .medium), color: .labelColor, id: "mail.from"))
-        headerView.addSubview(makeLabel("To: \(email.to)", frame: NSRect(x: 24, y: 46, width: 592, height: 20), font: .systemFont(ofSize: 13, weight: .regular), color: .secondaryLabelColor, id: "mail.to"))
-        headerView.addSubview(makeLabel("Date: \(email.date)", frame: NSRect(x: 24, y: 22, width: 592, height: 20), font: .systemFont(ofSize: 12, weight: .regular), color: .secondaryLabelColor, id: "mail.date"))
+        let subject = makeLabel(email.subject, frame: NSRect(x: 24, y: 98, width: 592, height: 28), font: .systemFont(ofSize: 18, weight: .semibold), color: .labelColor, id: "mail.subject")
+        let from = makeLabel("From: \(email.from)", frame: NSRect(x: 24, y: 70, width: 592, height: 20), font: .systemFont(ofSize: 13, weight: .medium), color: .labelColor, id: "mail.from")
+        let to = makeLabel("To: \(email.to)", frame: NSRect(x: 24, y: 46, width: 592, height: 20), font: .systemFont(ofSize: 13, weight: .regular), color: .secondaryLabelColor, id: "mail.to")
+        let date = makeLabel("Date: \(email.date)", frame: NSRect(x: 24, y: 22, width: 592, height: 20), font: .systemFont(ofSize: 12, weight: .regular), color: .secondaryLabelColor, id: "mail.date")
+
+        headerView.addSubview(subject)
+        headerView.addSubview(from)
+        headerView.addSubview(to)
+        headerView.addSubview(date)
 
         let divider = NSBox(frame: NSRect(x: 20, y: 339, width: 600, height: 1))
         divider.boxType = .separator
@@ -93,7 +113,6 @@ final class DemoMailDelegate: NSObject, NSApplicationDelegate {
         textView.drawsBackground = false
         textView.font = .systemFont(ofSize: 14, weight: .regular)
         textView.textColor = .labelColor
-        textView.string = email.body
         textView.setAccessibilityIdentifier("mail.body")
         scroll.documentView = textView
 
@@ -102,9 +121,25 @@ final class DemoMailDelegate: NSObject, NSApplicationDelegate {
         root.addSubview(scroll)
         win.contentView = root
 
-        // Order window onscreen in background without activating or stealing focus
-        win.orderBack(nil)
         self.window = win
+        self.subjectLabel = subject
+        self.fromLabel = from
+        self.toLabel = to
+        self.dateLabel = date
+        self.bodyView = textView
+
+        applyEmail(email)
+        // Order window onscreen in background without activating or stealing focus.
+        win.orderBack(nil)
+
+        signal(SIGUSR1, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+        source.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.applyEmail(ParsedEmail.parse(filePath: self.emlPath))
+        }
+        source.resume()
+        self.reloadSignalSource = source
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

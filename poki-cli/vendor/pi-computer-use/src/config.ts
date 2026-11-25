@@ -3,7 +3,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./host.ts";
 
 export interface ComputerUseConfig {
 	browser_use: boolean;
@@ -36,6 +36,12 @@ const DEFAULT_CONFIG: ComputerUseConfig = {
 
 let activeConfig: ComputerUseConfig = { ...DEFAULT_CONFIG };
 let activeLoadedConfig: LoadedComputerUseConfig = { config: activeConfig, sources: [], env: {} };
+let runtimeOverrides: Partial<ComputerUseConfig> = {};
+
+export function setComputerUseRuntimeOverrides(overrides: Partial<ComputerUseConfig>): void {
+	runtimeOverrides = { ...overrides };
+	activeConfig = { ...activeLoadedConfig.config, ...runtimeOverrides };
+}
 
 function parseBoolean(value: unknown): boolean | undefined {
 	if (typeof value === "boolean") return value;
@@ -100,8 +106,8 @@ export function loadComputerUseConfig(cwd: string): LoadedComputerUseConfig {
 		if (source.values) Object.assign(config, source.values);
 	}
 	Object.assign(config, env);
-	activeConfig = config;
-	activeLoadedConfig = { config, sources, env };
+	activeLoadedConfig = { config: { ...config }, sources, env };
+	activeConfig = { ...config, ...runtimeOverrides };
 	return activeLoadedConfig;
 }
 

@@ -7,14 +7,17 @@ import { access, mkdir, realpath } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { toBoolean, toFiniteNumber, toOptionalString } from "../coerce.ts";
 import type { PlatformDiagnostics } from "../types.ts";
 import { resolveMacosHelperAppPath } from "./helper-path.mjs";
 
 const COMMAND_TIMEOUT_MS = 15_000;
-const HELPER_PROTOCOL_VERSION = 7;
-const HELPER_SETUP_TIMEOUT_MS = 60_000;
+const MIN_HELPER_PROTOCOL_VERSION = 6;
+const MAX_HELPER_PROTOCOL_VERSION = 7;
+
+function isSupportedProtocolVersion(version: number): boolean {
+	return version >= MIN_HELPER_PROTOCOL_VERSION && version <= MAX_HELPER_PROTOCOL_VERSION;
+}
 
 export const HELPER_BUNDLE_ID = "com.injaneity.pi-computer-use";
 export const HELPER_APP_PATH = resolveMacosHelperAppPath();
@@ -22,9 +25,6 @@ export const HELPER_APP_EXECUTABLE_PATH = path.join(HELPER_APP_PATH, "Contents",
 const DEFAULT_HELPER_SOCKET_PATH = path.join(os.homedir(), "Library", "Caches", "pi-computer-use", "bridge.sock");
 export const HELPER_SOCKET_PATH = process.env.PI_CU_SOCKET_PATH ?? DEFAULT_HELPER_SOCKET_PATH;
 const usingExternalHelperSocket = HELPER_SOCKET_PATH !== DEFAULT_HELPER_SOCKET_PATH;
-
-const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const SETUP_HELPER_SCRIPT = path.join(PACKAGE_ROOT, "scripts", "setup-helper.mjs");
 
 export class HelperTransportError extends Error {
 	constructor(message: string) {
@@ -148,25 +148,14 @@ export class MacosHelperClient {
 		return this.diagnosticsCache;
 	}
 
-	async ensureInstalled(signal?: AbortSignal): Promise<void> {
+	async ensureInstalled(_signal?: AbortSignal): Promise<void> {
 		if (usingExternalHelperSocket) return;
-		// Installation is a deployment/repair operation, not part of every new
-		// agent process's hot path. Protocol compatibility is checked against the
-		// live daemon immediately afterwards.
 		if (await isExecutable(HELPER_APP_EXECUTABLE_PATH)) {
 			return;
 		}
-
-		// Re-enter Electron and Bun standalone hosts as their JavaScript runtimes.
-		await runProcess(process.execPath, [SETUP_HELPER_SCRIPT, "--runtime"], HELPER_SETUP_TIMEOUT_MS, signal, {
-			...process.env,
-			ELECTRON_RUN_AS_NODE: "1",
-			BUN_BE_BUN: "1",
-		});
-
-		if (!(await isExecutable(HELPER_APP_EXECUTABLE_PATH))) {
-			throw new Error(`Failed to install pi-computer-use helper app at ${HELPER_APP_PATH}.`);
-		}
+		throw new Error(
+			`pi-computer-use helper app was not found at ${HELPER_APP_PATH}. Install and authorize it manually; Poki CLI never overwrites or re-signs the helper bundle.`,
+		);
 	}
 
 	async launchDaemon(signal?: AbortSignal): Promise<void> {
@@ -272,19 +261,15 @@ export class MacosHelperClient {
 	async ensureProtocol(signal?: AbortSignal): Promise<PlatformDiagnostics> {
 		let diagnostics = await this.diagnosticsCommand(signal);
 		const executableMatches = await isResolvedHelperExecutable(diagnostics.executablePath);
-		if (diagnostics.protocolVersion === HELPER_PROTOCOL_VERSION && executableMatches) return diagnostics;
+		if (isSupportedProtocolVersion(diagnostics.protocolVersion) && executableMatches) return diagnostics;
 
-		// The helper daemon outlives Pi, so restarting/reloading Pi alone does not
-		// replace a stale daemon or one launched from the legacy system location.
-		// Stop it through the backwards-compatible command channel and relaunch
-		// the exact app bundle that ensureInstalled() resolved.
 		await this.restart(signal);
 		diagnostics = await this.diagnosticsCommand(signal);
 		const relaunchedExecutableMatches = await isResolvedHelperExecutable(diagnostics.executablePath);
-		if (diagnostics.protocolVersion !== HELPER_PROTOCOL_VERSION || !relaunchedExecutableMatches) {
+		if (!isSupportedProtocolVersion(diagnostics.protocolVersion) || !relaunchedExecutableMatches) {
 			this.daemonAvailable = false;
 			throw new Error(
-				`pi-computer-use helper mismatch after relaunch: expected protocol ${HELPER_PROTOCOL_VERSION} and executable ${HELPER_APP_EXECUTABLE_PATH}; got protocol ${diagnostics.protocolVersion} and executable ${diagnostics.executablePath ?? "unknown"}. Reinstall or rebuild the helper app at ${HELPER_APP_PATH}.`,
+				`pi-computer-use helper mismatch after relaunch: expected protocol ${MIN_HELPER_PROTOCOL_VERSION}-${MAX_HELPER_PROTOCOL_VERSION} and executable ${HELPER_APP_EXECUTABLE_PATH}; got protocol ${diagnostics.protocolVersion} and executable ${diagnostics.executablePath ?? "unknown"}.`,
 			);
 		}
 		return diagnostics;
@@ -300,6 +285,7 @@ class MacosActivityGlowConnection {
 	private requestSequence = 0;
 
 	async setActive(active: boolean): Promise<void> {
+		if ((macosHelper.diagnostics?.protocolVersion ?? 0) < 7) return;
 		const operation = this.tail.then(async () => {
 			const socket = await this.ensureConnection();
 			await this.send(socket, active);

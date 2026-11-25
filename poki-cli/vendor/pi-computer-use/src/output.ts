@@ -4,7 +4,7 @@
 import { closeSync, mkdtempSync, openSync, readSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult } from "./host.ts";
 
 export const MODEL_TEXT_MAX_BYTES = 48 * 1024;
 export const MODEL_TEXT_MAX_LINES = 2_000;

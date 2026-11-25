@@ -1,7 +1,7 @@
 // Source: https://github.com/injaneity/pi-computer-use (main@67e9e2f77643f84605b738a3198048a88e92190e)
 // License: MIT (Copyright (c) 2026 Zane Chee)
 
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "./host.ts";
 
 // Which process identity the permission answers reflect. Platforms may
 // attribute grants to a responsible parent process rather than the helper

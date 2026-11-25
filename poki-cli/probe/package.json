@@ -1,8 +1,0 @@
-{
-  "name": "poki-cli-probe",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "@injaneity/pi-computer-use": "0.5.1"
-  }
-}
