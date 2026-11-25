@@ -53,6 +53,7 @@ The exact installed versions come from `package-lock.json`. These packages provi
 | [Model Context Protocol TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) | `@modelcontextprotocol/client`, `core`, `server` 2.4.0; `@modelcontextprotocol/node` 2.1.2 | Package metadata declares Apache-2.0. The upstream license also retains MIT for contributions without relicensing consent; its complete text is preserved in [third_party/LICENSE.typescript-sdk](third_party/LICENSE.typescript-sdk). |
 | [sharp](https://github.com/lovell/sharp/tree/51a990faa26ade5586a4934ac9673c98d8893326) | `sharp` and applicable `@img/sharp-*` packages 0.35.5 | Apache-2.0; full text in [third_party/LICENSE.sharp](third_party/LICENSE.sharp). |
 | [Zod](https://github.com/colinhacks/zod/tree/b500a2ee95134f81d74da7911d7378dd2853d042) | `zod` 4.6.7 | MIT; full text in [third_party/LICENSE.zod](third_party/LICENSE.zod). |
+| [uqr](https://github.com/unjs/uqr) | `uqr` 0.1.3 (`poki-cli/package-lock.json`, terminal pairing QR code rendering) | MIT (Copyright Project Nayuki; Copyright 2023 Anthony Fu); full text in [third_party/LICENSE.uqr](third_party/LICENSE.uqr). |
 
 The [dependency inventory](docs/third-party-dependencies.md#npm-packages) names every locked npm package, its source repository, declared license and platform conditions. It includes transitive packages such as Hono, EventSource, jose and cross-spawn.
 
