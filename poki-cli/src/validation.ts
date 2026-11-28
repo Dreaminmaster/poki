@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
 	DEFAULT_EMAIL_BUNDLE_ID,
 	DEFAULT_NUMBERS_DOC_NAME,
@@ -9,6 +10,7 @@ import {
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; errorMessage: string };
 
 export interface ValidatedNumbersTarget {
+	docPath?: string;
 	docName: string;
 	sheetIndex: number;
 	tableIndex: number;
@@ -23,6 +25,7 @@ export interface ValidatedQuoteRow {
 }
 
 export interface ValidatedTransferQuoteRequest {
+	numbersDocPath?: string;
 	mode: ExecutionMode;
 	emailBundleId: string;
 	numbersDocName: string;
@@ -38,6 +41,7 @@ const ALLOWED_TRANSFER_QUOTE_KEYS = new Set([
 	"mode",
 	"emailBundleId",
 	"numbersDocName",
+	"numbersDocPath",
 	"numbersSheetIndex",
 	"numbersTableIndex",
 	"clientSentAtMs",
@@ -87,12 +91,22 @@ function validateSafeSingleLineString(
 	return { ok: true, value: trimmed };
 }
 
+function validateDocumentPath(value: unknown, docName: string): ValidationResult<string | undefined> {
+	if (value === undefined) return { ok: true, value: undefined };
+	if (typeof value !== "string" || CONTROL_CHAR_RE.test(value) || !path.isAbsolute(value) || path.basename(value) !== docName) {
+		return { ok: false, errorMessage: "Expected an absolute workbook path matching the document name." };
+	}
+	return { ok: true, value };
+}
+
 export function validateNumbersTarget(raw: unknown): ValidationResult<ValidatedNumbersTarget> {
 	if (!isPlainRecord(raw)) {
 		return { ok: false, errorMessage: "Invalid Numbers target: expected an object." };
 	}
 	const docName = validateSafeSingleLineString(raw.docName, "docName");
 	if (!docName.ok) return docName;
+	const docPath = validateDocumentPath(raw.docPath, docName.value);
+	if (!docPath.ok) return docPath;
 	const sheetIndex = validateNumbersIndex(raw.sheetIndex, "sheetIndex");
 	if (!sheetIndex.ok) return sheetIndex;
 	const tableIndex = validateNumbersIndex(raw.tableIndex, "tableIndex");
@@ -101,6 +115,7 @@ export function validateNumbersTarget(raw: unknown): ValidationResult<ValidatedN
 		ok: true,
 		value: {
 			docName: docName.value,
+			docPath: docPath.value,
 			sheetIndex: sheetIndex.value,
 			tableIndex: tableIndex.value,
 		},
@@ -186,6 +201,8 @@ export function validateTransferQuoteRequest(raw: unknown): ValidationResult<Val
 		DEFAULT_NUMBERS_DOC_NAME,
 	);
 	if (!numbersDocName.ok) return numbersDocName;
+	const docPath = validateDocumentPath(record.numbersDocPath, numbersDocName.value);
+	if (!docPath.ok) return docPath;
 
 	const numbersSheetIndex = validateNumbersIndex(record.numbersSheetIndex, "numbersSheetIndex");
 	if (!numbersSheetIndex.ok) return numbersSheetIndex;
@@ -209,6 +226,7 @@ export function validateTransferQuoteRequest(raw: unknown): ValidationResult<Val
 		mode,
 		emailBundleId: emailBundleId.value,
 		numbersDocName: numbersDocName.value,
+		numbersDocPath: docPath.value,
 		numbersSheetIndex: numbersSheetIndex.value,
 		numbersTableIndex: numbersTableIndex.value,
 		...(clientSentAtMs !== undefined ? { clientSentAtMs } : {}),

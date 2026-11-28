@@ -45,6 +45,8 @@ export interface PokiMcpHttpServerOptions {
 	host?: string;
 	port?: number;
 	daemonSocketPath?: string;
+	/** Restrict the benchmark server to the copy created by its local caller. */
+	workbookPath?: string;
 	authDir?: string;
 	authStore?: AuthStore;
 	bonjour?: boolean;
@@ -205,6 +207,7 @@ export async function startPokiMcpHttpServer(
 					const requestArgs: TransferQuoteRequest = {
 						mode: input.mode,
 						numbersDocName: input.numbersDocName,
+						numbersDocPath: options?.workbookPath,
 						clientSentAtMs: httpReceivedAtMs,
 					};
 					const { result } = await callDaemonTool(descriptor.name, requestArgs, daemonSocketPath);

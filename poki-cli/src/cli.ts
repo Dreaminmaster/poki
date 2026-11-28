@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { executeFind, shutdownComputerUseSession } from "../vendor/pi-computer-use/src/bridge.ts";
+import { shutdownComputerUseSession } from "../vendor/pi-computer-use/src/bridge.ts";
 import {
 	callDaemonTool,
 	getDaemonHealth,
@@ -42,7 +42,6 @@ import {
 import {
 	DEFAULT_NUMBERS_DOC_NAME,
 	TRANSFER_LATEST_QUOTE_TOOL,
-	type BridgeFindDetails,
 	type ExecutionMode,
 	type NumbersTarget,
 	type QuoteRow,
@@ -84,24 +83,30 @@ function hasFlag(args: string[], name: string): boolean {
 	return args.includes(name);
 }
 
-async function ensureNumbersDocOpen(docPath: string, target: NumbersTarget, ctx: ReturnType<typeof createStandaloneContext>): Promise<void> {
-	if (isNumbersDocumentOpen(target).open) return;
-	execFileSync("open", ["-g", "-b", "com.apple.Numbers", docPath]);
+async function ensureNumbersDocOpen(target: NumbersTarget & { docPath: string }): Promise<void> {
+	execFileSync("open", ["-g", "-b", "com.apple.Numbers", target.docPath]);
 	const deadline = Date.now() + 8_000;
-	while (Date.now() < deadline) {
+	do {
+		if (isNumbersDocumentOpen(target).open) return;
 		await new Promise((r) => setTimeout(r, 200));
-		if (isNumbersDocumentOpen(target).open) {
-			const found = await executeFind("cli_wait_num", { bundleId: "com.apple.Numbers" }, undefined, undefined, ctx).catch(
-				() => undefined,
-			);
-			const stripped = target.docName.replace(/\.numbers$/i, "");
-			const win = ((found?.details as BridgeFindDetails | undefined)?.windows ?? []).find((w) =>
-				String(w.windowTitle ?? "").includes(stripped),
-			);
-			if (win) return;
+	} while (Date.now() < deadline);
+	throw new Error(`Numbers document '${target.docPath}' did not open within 8s.`);
+}
+
+type WorkbookState = "unopened" | "opening" | "open";
+
+function disposeTestWorkbook(target: NumbersTarget & { docPath: string }, state: WorkbookState): void {
+	if (state === "opening") {
+		console.error(`Workbook identity was not confirmed. Retained ${target.docPath}.`);
+		return;
+	}
+	if (state === "open") {
+		const cleared = clearTargetCells(target);
+		if (!cleared.ok || !closeNumbersDocument(target).ok) {
+			throw new Error(`Could not confirm workbook cleanup. Retained ${target.docPath}.`);
 		}
 	}
-	throw new Error(`Numbers document '${target.docName}' did not open within 8s.`);
+	rmSync(path.dirname(target.docPath), { recursive: true, force: true });
 }
 
 async function runDaemonCommand(args: string[]): Promise<void> {
@@ -172,17 +177,12 @@ async function runTestCommand(args: string[]): Promise<void> {
 	const manifestPath = path.join(POKI_CLI_ROOT, "fixtures", "quotes-manifest.json");
 	const fixtureNumbersPath = path.join(POKI_CLI_ROOT, "fixtures", "quotes-demo.numbers");
 	const manifest = (JSON.parse(readFileSync(manifestPath, "utf8")) as ManifestEntry[]).slice(0, runsCount);
-	const numbersTarget: NumbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, sheetIndex: 1, tableIndex: 1 };
 
 	// Work on an isolated runtime copy so Apple Numbers autosave never dirties git fixtures.
 	const runTempDir = mkdtempSync(path.join(os.tmpdir(), "poki-cli-test-"));
-	const numbersDocPath = path.join(runTempDir, DEFAULT_NUMBERS_DOC_NAME);
-	copyFileSync(fixtureNumbersPath, numbersDocPath);
-
-	if (restartDaemon) {
-		await stopDaemon(socketPath);
-	}
-	const health = await startDaemonDetached({ socketPath });
+	const numbersDocPath = path.join(realpathSync(runTempDir), DEFAULT_NUMBERS_DOC_NAME);
+	const numbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, docPath: numbersDocPath };
+	let health: Awaited<ReturnType<typeof startDaemonDetached>>;
 
 	const ctx = createStandaloneContext(POKI_CLI_ROOT);
 	applyExecutionMode("background");
@@ -204,9 +204,18 @@ async function runTestCommand(args: string[]): Promise<void> {
 		passed: boolean;
 	}> = [];
 
+	let workbookState: WorkbookState = "unopened";
+	let mailPid: number | undefined;
 	try {
-		await ensureNumbersDocOpen(numbersDocPath, numbersTarget, ctx);
-		await closeDemoMailWindows(ctx);
+		copyFileSync(fixtureNumbersPath, numbersDocPath);
+
+		if (restartDaemon) {
+			await stopDaemon(socketPath);
+		}
+		health = await startDaemonDetached({ socketPath });
+		workbookState = "opening";
+		await ensureNumbersDocOpen(numbersTarget);
+		workbookState = "open";
 
 		for (const fixture of manifest) {
 			const cleared = clearTargetCells(numbersTarget);
@@ -218,13 +227,14 @@ async function runTestCommand(args: string[]): Promise<void> {
 
 			const emlPath = path.join(POKI_CLI_ROOT, "fixtures", fixture.file);
 			const opened = await openDemoMailWindow(emlPath, ctx, { expectedTitleSubstr: fixture.ref });
+			mailPid = opened.pid;
 
 			const frontBefore = getFrontmostApp();
 			const clientSentAtMs = Date.now();
 			const tClient0 = performance.now();
 			const { result } = await callDaemonTool(
 				TRANSFER_LATEST_QUOTE_TOOL.name,
-				{ mode, numbersDocName: numbersTarget.docName, clientSentAtMs },
+				{ mode, numbersDocName: numbersTarget.docName, numbersDocPath: numbersTarget.docPath, clientSentAtMs },
 				socketPath,
 			);
 			const clientTotalMs = +(performance.now() - tClient0).toFixed(2);
@@ -235,6 +245,7 @@ async function runTestCommand(args: string[]): Promise<void> {
 			const passed = Boolean(result.ok && result.verification === "verified" && independentComparison.allExact);
 
 			await closeDemoMailWindows(ctx, [opened.pid]);
+			mailPid = undefined;
 
 			const stepSummary = result.steps.map((s) => `${s.step}=${s.verification}`).join(", ");
 			console.log(
@@ -259,13 +270,9 @@ async function runTestCommand(args: string[]): Promise<void> {
 			});
 		}
 	} finally {
-		await closeDemoMailWindows(ctx).catch(() => undefined);
-		if (!keepOpen) {
-			clearTargetCells(numbersTarget);
-			closeNumbersDocument(numbersTarget);
-			rmSync(runTempDir, { recursive: true, force: true });
-		}
+		if (mailPid !== undefined) await closeDemoMailWindows(ctx, [mailPid]).catch(() => undefined);
 		await shutdownComputerUseSession().catch(() => undefined);
+		if (!keepOpen) disposeTestWorkbook(numbersTarget, workbookState);
 	}
 
 	const passCount = runRecords.filter((r) => r.passed).length;
@@ -513,17 +520,12 @@ async function runTestMcpCommand(args: string[]): Promise<void> {
 	const manifestPath = path.join(POKI_CLI_ROOT, "fixtures", "quotes-manifest.json");
 	const fixtureNumbersPath = path.join(POKI_CLI_ROOT, "fixtures", "quotes-demo.numbers");
 	const manifest = (JSON.parse(readFileSync(manifestPath, "utf8")) as ManifestEntry[]).slice(0, runsCount);
-	const numbersTarget: NumbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, sheetIndex: 1, tableIndex: 1 };
 
 	const runTempDir = mkdtempSync(path.join(os.tmpdir(), "poki-cli-mcp-test-"));
-	const numbersDocPath = path.join(runTempDir, DEFAULT_NUMBERS_DOC_NAME);
+	const numbersDocPath = path.join(realpathSync(runTempDir), DEFAULT_NUMBERS_DOC_NAME);
+	const numbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, docPath: numbersDocPath };
 	const authDir = getFlag(args, "--auth-dir") ? resolveAuthDir(getFlag(args, "--auth-dir")) : path.join(runTempDir, "auth");
-	copyFileSync(fixtureNumbersPath, numbersDocPath);
-
-	if (restartDaemon) {
-		await stopDaemon(socketPath);
-	}
-	const health = await startDaemonDetached({ socketPath });
+	let health: Awaited<ReturnType<typeof startDaemonDetached>>;
 
 	const ctx = createStandaloneContext(POKI_CLI_ROOT);
 	applyExecutionMode("background");
@@ -550,11 +552,20 @@ async function runTestMcpCommand(args: string[]): Promise<void> {
 	let mcpUrl = "";
 	let bonjourInfo: { serviceName: string; serviceType: string; domain: string; port: number } | null = null;
 
+	let workbookState: WorkbookState = "unopened";
+	let mailPid: number | undefined;
 	try {
+		copyFileSync(fixtureNumbersPath, numbersDocPath);
+
+		if (restartDaemon) {
+			await stopDaemon(socketPath);
+		}
+		health = await startDaemonDetached({ socketPath });
 		httpServer = await startPokiMcpHttpServer({
 			host,
 			port: portRaw,
 			daemonSocketPath: socketPath,
+			workbookPath: numbersDocPath,
 			authDir,
 			bonjour: enableBonjour,
 			serviceName: `Poki-CLI-Bench-${process.pid}`,
@@ -587,8 +598,9 @@ async function runTestMcpCommand(args: string[]): Promise<void> {
 				throw new Error(`Expected ${TRANSFER_LATEST_QUOTE_TOOL.name} in MCP tools/list, got: ${listedToolNames.join(", ")}`);
 			}
 
-			await ensureNumbersDocOpen(numbersDocPath, numbersTarget, ctx);
-			await closeDemoMailWindows(ctx);
+			workbookState = "opening";
+			await ensureNumbersDocOpen(numbersTarget);
+			workbookState = "open";
 
 			for (const fixture of manifest) {
 				const cleared = clearTargetCells(numbersTarget);
@@ -600,6 +612,7 @@ async function runTestMcpCommand(args: string[]): Promise<void> {
 
 				const emlPath = path.join(POKI_CLI_ROOT, "fixtures", fixture.file);
 				const opened = await openDemoMailWindow(emlPath, ctx, { expectedTitleSubstr: fixture.ref });
+				mailPid = opened.pid;
 
 				const frontBefore = getFrontmostApp();
 				const outcome = await mcpClient.callTransferLatestQuote({
@@ -618,6 +631,7 @@ async function runTestMcpCommand(args: string[]): Promise<void> {
 				);
 
 				await closeDemoMailWindows(ctx, [opened.pid]);
+				mailPid = undefined;
 
 				const stepSummary = outcome.toolResult.steps.map((s) => `${s.step}=${s.verification}`).join(", ");
 				console.log(
@@ -645,16 +659,10 @@ async function runTestMcpCommand(args: string[]): Promise<void> {
 			await mcpClient.close().catch(() => undefined);
 		}
 	} finally {
-		await closeDemoMailWindows(ctx).catch(() => undefined);
-		if (!keepOpen) {
-			clearTargetCells(numbersTarget);
-			closeNumbersDocument(numbersTarget);
-		}
+		if (mailPid !== undefined) await closeDemoMailWindows(ctx, [mailPid]).catch(() => undefined);
 		await httpServer?.close().catch(() => undefined);
 		await shutdownComputerUseSession().catch(() => undefined);
-		if (!keepOpen) {
-			rmSync(runTempDir, { recursive: true, force: true });
-		}
+		if (!keepOpen) disposeTestWorkbook(numbersTarget, workbookState);
 	}
 
 	const passCount = runRecords.filter((r) => r.passed).length;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdtempSync, realpathSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -133,10 +133,10 @@ test("POST /mcp rejects missing, wrong, and revoked Bearer tokens with zero desk
 	const authDir = path.join(tempDir, "auth");
 	const logPath = path.join(tempDir, "server-audit.jsonl");
 	const fixtureDocPath = path.join(POKI_CLI_ROOT, "fixtures", "quotes-demo.numbers");
-	const targetDocPath = path.join(tempDir, DEFAULT_NUMBERS_DOC_NAME);
+	const targetDocPath = path.join(realpathSync(tempDir), DEFAULT_NUMBERS_DOC_NAME);
 	copyFileSync(fixtureDocPath, targetDocPath);
 
-	const numbersTarget: NumbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, sheetIndex: 1, tableIndex: 1 };
+	const numbersTarget: NumbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, docPath: targetDocPath, sheetIndex: 1, tableIndex: 1 };
 	const ctx = createStandaloneContext();
 	applyExecutionMode("background");
 
@@ -156,6 +156,7 @@ test("POST /mcp rejects missing, wrong, and revoked Bearer tokens with zero desk
 			host: "127.0.0.1",
 			port: 0,
 			daemonSocketPath: socketPath,
+			workbookPath: targetDocPath,
 			authDir,
 			bonjour: false,
 			auditLogger,
