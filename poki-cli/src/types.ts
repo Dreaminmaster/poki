@@ -62,12 +62,15 @@ export interface TransferTimings {
 }
 
 export interface NumbersTarget {
+	docPath?: string;
 	docName: string;
 	sheetIndex?: number;
 	tableIndex?: number;
 }
 
 export interface TransferQuoteRequest {
+	/** Local daemon constraint. Never accepted from MCP clients. */
+	numbersDocPath?: string;
 	mode?: ExecutionMode;
 	emailBundleId?: string;
 	numbersDocName?: string;

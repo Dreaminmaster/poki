@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -133,10 +133,10 @@ test("daemon rejects AppleScript injection payloads and invalid arguments at /to
 	const tempDir = mkdtempSync(path.join(os.tmpdir(), "poki-cli-sec-"));
 	const socketPath = path.join(tempDir, "daemon.sock");
 	const docName = "sec-probe-quotes.numbers";
-	const docPath = path.join(tempDir, docName);
+	const docPath = path.join(realpathSync(tempDir), docName);
 	copyFileSync(path.join(POKI_CLI_ROOT, "fixtures", "quotes-demo.numbers"), docPath);
 
-	const target: NumbersTarget = { docName, sheetIndex: 1, tableIndex: 1 };
+	const target: NumbersTarget = { docName, docPath, sheetIndex: 1, tableIndex: 1 };
 	const sheetCanary = path.join(tempDir, "sheet-injection.canary");
 	const tableCanary = path.join(tempDir, "table-injection.canary");
 	const docCanary = path.join(tempDir, "doc-injection.canary");
@@ -257,10 +257,10 @@ test("daemon rejects AppleScript injection payloads and invalid arguments at /to
 test("special characters and AppleScript-like strings in quote fields write via argv without execution", async () => {
 	const tempDir = mkdtempSync(path.join(os.tmpdir(), "poki-cli-argv-"));
 	const docName = "sec-argv-quotes.numbers";
-	const docPath = path.join(tempDir, docName);
+	const docPath = path.join(realpathSync(tempDir), docName);
 	copyFileSync(path.join(POKI_CLI_ROOT, "fixtures", "quotes-demo.numbers"), docPath);
 
-	const target: NumbersTarget = { docName, sheetIndex: 1, tableIndex: 1 };
+	const target: NumbersTarget = { docName, docPath, sheetIndex: 1, tableIndex: 1 };
 	const fieldCanary = path.join(tempDir, "field-injection.canary");
 	const trickyQuote: QuoteRow = {
 		ref: 'QT-9999 "alpha" \\ -e',

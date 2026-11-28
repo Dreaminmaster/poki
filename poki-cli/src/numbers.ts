@@ -10,10 +10,21 @@ const CLOSED_WINDOW_ERROR_RE = /Can.t get (document|window)|-1728|-1719|Applicat
 const FIND_TARGET_DOCUMENT_BODY = `
 	set matchedDoc to missing value
 	repeat with d in documents
-		set dName to name of d
-		if dName is exactName or dName is strippedName then
-			set matchedDoc to d
-			exit repeat
+		if wantedPath is "" then
+			set dName to name of d
+			set matchesTarget to dName is exactName or dName is strippedName
+		else
+			set matchesTarget to false
+			try
+				set actualPath to POSIX path of (file of d)
+				considering case, diacriticals, hyphens, punctuation and white space
+					set matchesTarget to actualPath is wantedPath
+				end considering
+			end try
+		end if
+		if matchesTarget then
+			if matchedDoc is not missing value then return "${TARGET_CLOSED_SENTINEL}"
+			set matchedDoc to contents of d
 		end if
 	end repeat
 	if matchedDoc is missing value then
@@ -24,6 +35,7 @@ const FIND_TARGET_DOCUMENT_BODY = `
 	repeat with w in windows
 		try
 			if (id of document of w) is matchedDocId and (visible of w) is true then
+				set matchedWindow to contents of w
 				set hasWindow to true
 				exit repeat
 			end if
@@ -37,12 +49,18 @@ const SCRIPT_IS_DOC_OPEN = `
 on run argv
 	set exactName to item 1 of argv
 	set strippedName to item 2 of argv
+	set wantedPath to item 3 of argv
 	if application id "com.apple.Numbers" is not running then
 		return "${TARGET_CLOSED_SENTINEL}"
 	end if
 	tell application id "com.apple.Numbers"
 ${FIND_TARGET_DOCUMENT_BODY}
-		return "OPEN"
+		try
+			set selectedId to (id of matchedWindow) as integer
+			return "OPEN:" & selectedId
+		on error
+			return "OPEN"
+		end try
 	end tell
 end run`;
 
@@ -62,12 +80,13 @@ end parseDecimalNumber
 on run argv
 	set exactName to item 1 of argv
 	set strippedName to item 2 of argv
-	set sheetIdx to (item 3 of argv) as integer
-	set tableIdx to (item 4 of argv) as integer
-	set valA to item 5 of argv
-	set valB to item 6 of argv
-	set valC to item 7 of argv
-	set valD to my parseDecimalNumber(item 8 of argv)
+	set wantedPath to item 3 of argv
+	set sheetIdx to (item 4 of argv) as integer
+	set tableIdx to (item 5 of argv) as integer
+	set valA to item 6 of argv
+	set valB to item 7 of argv
+	set valC to item 8 of argv
+	set valD to my parseDecimalNumber(item 9 of argv)
 	if application id "com.apple.Numbers" is not running then
 		return "${TARGET_CLOSED_SENTINEL}"
 	end if
@@ -91,8 +110,9 @@ const SCRIPT_READBACK = `
 on run argv
 	set exactName to item 1 of argv
 	set strippedName to item 2 of argv
-	set sheetIdx to (item 3 of argv) as integer
-	set tableIdx to (item 4 of argv) as integer
+	set wantedPath to item 3 of argv
+	set sheetIdx to (item 4 of argv) as integer
+	set tableIdx to (item 5 of argv) as integer
 	if application id "com.apple.Numbers" is not running then
 		return "${TARGET_CLOSED_SENTINEL}"
 	end if
@@ -112,8 +132,9 @@ const SCRIPT_CLEAR_CELLS = `
 on run argv
 	set exactName to item 1 of argv
 	set strippedName to item 2 of argv
-	set sheetIdx to (item 3 of argv) as integer
-	set tableIdx to (item 4 of argv) as integer
+	set wantedPath to item 3 of argv
+	set sheetIdx to (item 4 of argv) as integer
+	set tableIdx to (item 5 of argv) as integer
 	if application id "com.apple.Numbers" is not running then
 		return "${TARGET_CLOSED_SENTINEL}"
 	end if
@@ -137,6 +158,7 @@ const SCRIPT_CLOSE_DOC = `
 on run argv
 	set exactName to item 1 of argv
 	set strippedName to item 2 of argv
+	set wantedPath to item 3 of argv
 	if application id "com.apple.Numbers" is not running then
 		return "NOT_RUNNING"
 	end if
@@ -229,20 +251,23 @@ export function warmupAppleScript(): { ok: boolean; ms: number; stderr: string }
 	return { ok: res.status === 0 && res.stdout === "ok", ms: res.ms, stderr: res.stderr };
 }
 
-export function isNumbersDocumentOpen(target: NumbersTarget): { open: boolean; ms: number; errorMessage: string | null } {
+export function isNumbersDocumentOpen(target: NumbersTarget): { open: boolean; windowId?: number; ms: number; errorMessage: string | null } {
 	const validated = validateNumbersTarget(target);
 	if (!validated.ok) {
 		return { open: false, ms: 0, errorMessage: validated.errorMessage };
 	}
 	const { exact, stripped } = resolveDocMatchers(validated.value.docName);
-	const res = runAppleScript(SCRIPT_IS_DOC_OPEN, [exact, stripped]);
+	const res = runAppleScript(SCRIPT_IS_DOC_OPEN, [exact, stripped, validated.value.docPath ?? ""]);
 	if (res.status !== 0) {
 		return { open: false, ms: res.ms, errorMessage: res.stderr || "osascript check failed" };
 	}
+	const windowId = /^OPEN:([1-9][0-9]*)$/.exec(res.stdout)?.[1];
+	const open = res.stdout === "OPEN" || windowId !== undefined;
 	return {
-		open: res.stdout === "OPEN",
+		open,
+		windowId: windowId ? Number(windowId) : undefined,
 		ms: res.ms,
-		errorMessage: res.stdout === "OPEN" ? null : `Target Numbers window '${validated.value.docName}' is closed.`,
+		errorMessage: open ? null : `Target Numbers window '${validated.value.docName}' is closed.`,
 	};
 }
 
@@ -256,11 +281,12 @@ export function writeAndReadbackQuoteAppleScript(row: QuoteRow, target: NumbersT
 		return invalidArgsResult(validatedRow.errorMessage);
 	}
 
-	const { docName, sheetIndex, tableIndex } = validatedTarget.value;
+	const { docName, docPath, sheetIndex, tableIndex } = validatedTarget.value;
 	const { exact, stripped } = resolveDocMatchers(docName);
 	const res = runAppleScript(SCRIPT_WRITE_AND_READBACK, [
 		exact,
 		stripped,
+		docPath ?? "",
 		String(sheetIndex),
 		String(tableIndex),
 		validatedRow.value.ref,
@@ -314,9 +340,9 @@ export function readbackNumbersCells(target: NumbersTarget): NumbersOpResult {
 	if (!validatedTarget.ok) {
 		return invalidArgsResult(validatedTarget.errorMessage);
 	}
-	const { docName, sheetIndex, tableIndex } = validatedTarget.value;
+	const { docName, docPath, sheetIndex, tableIndex } = validatedTarget.value;
 	const { exact, stripped } = resolveDocMatchers(docName);
-	const res = runAppleScript(SCRIPT_READBACK, [exact, stripped, String(sheetIndex), String(tableIndex)]);
+	const res = runAppleScript(SCRIPT_READBACK, [exact, stripped, docPath ?? "", String(sheetIndex), String(tableIndex)]);
 	if (res.status !== 0) {
 		const closedHint = CLOSED_WINDOW_ERROR_RE.test(res.stderr);
 		return {
@@ -354,9 +380,9 @@ export function clearTargetCells(target: NumbersTarget): NumbersOpResult {
 	if (!validatedTarget.ok) {
 		return invalidArgsResult(validatedTarget.errorMessage);
 	}
-	const { docName, sheetIndex, tableIndex } = validatedTarget.value;
+	const { docName, docPath, sheetIndex, tableIndex } = validatedTarget.value;
 	const { exact, stripped } = resolveDocMatchers(docName);
-	const res = runAppleScript(SCRIPT_CLEAR_CELLS, [exact, stripped, String(sheetIndex), String(tableIndex)]);
+	const res = runAppleScript(SCRIPT_CLEAR_CELLS, [exact, stripped, docPath ?? "", String(sheetIndex), String(tableIndex)]);
 	if (res.status !== 0) {
 		return {
 			ok: false,
@@ -391,8 +417,8 @@ export function closeNumbersDocument(target: NumbersTarget): { ok: boolean; ms: 
 		return { ok: false, ms: 0, stderr: validatedTarget.errorMessage };
 	}
 	const { exact, stripped } = resolveDocMatchers(validatedTarget.value.docName);
-	const res = runAppleScript(SCRIPT_CLOSE_DOC, [exact, stripped]);
-	return { ok: res.status === 0, ms: res.ms, stderr: res.stderr };
+	const res = runAppleScript(SCRIPT_CLOSE_DOC, [exact, stripped, validatedTarget.value.docPath ?? ""]);
+	return { ok: res.status === 0 && res.stdout === "CLOSED", ms: res.ms, stderr: res.stderr };
 }
 
 export function areCellsEmpty(cells: NumbersCells | null): boolean {

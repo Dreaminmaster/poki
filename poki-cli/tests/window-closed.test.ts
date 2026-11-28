@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -61,14 +61,15 @@ test("closing target Numbers window mid-sequence reports incomplete and writes z
 	const tempDir = mkdtempSync(path.join(os.tmpdir(), "poki-cli-winclosed-"));
 	const socketPath = path.join(tempDir, "daemon.sock");
 	const fixtureDocPath = path.join(POKI_CLI_ROOT, "fixtures", "quotes-demo.numbers");
-	const targetDocPath = path.join(tempDir, DEFAULT_NUMBERS_DOC_NAME);
-	const decoyDocName = "decoy-quotes.numbers";
-	const decoyDocPath = path.join(tempDir, decoyDocName);
+	const targetDocPath = path.join(realpathSync(tempDir), DEFAULT_NUMBERS_DOC_NAME);
+	const priorDir = path.join(realpathSync(tempDir), "prior");
+	mkdirSync(priorDir);
+	const decoyDocPath = path.join(priorDir, DEFAULT_NUMBERS_DOC_NAME);
 	copyFileSync(fixtureDocPath, targetDocPath);
 	copyFileSync(fixtureDocPath, decoyDocPath);
 
-	const targetNumbers: NumbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, sheetIndex: 1, tableIndex: 1 };
-	const decoyNumbers: NumbersTarget = { docName: decoyDocName, sheetIndex: 1, tableIndex: 1 };
+	const targetNumbers: NumbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, docPath: targetDocPath, sheetIndex: 1, tableIndex: 1 };
+	const decoyNumbers: NumbersTarget = { docName: DEFAULT_NUMBERS_DOC_NAME, docPath: decoyDocPath, sheetIndex: 1, tableIndex: 1 };
 
 	const ctx = createStandaloneContext();
 	applyExecutionMode("background");
@@ -93,7 +94,7 @@ test("closing target Numbers window mid-sequence reports incomplete and writes z
 
 		const run1 = await callDaemonTool(
 			TRANSFER_LATEST_QUOTE_TOOL.name,
-			{ mode: "background", numbersDocName: targetNumbers.docName },
+			{ mode: "background", numbersDocName: targetNumbers.docName, numbersDocPath: targetDocPath },
 			socketPath,
 		);
 		assert.equal(run1.result.ok, true, run1.result.errorMessage ?? "Run 1 should succeed");
@@ -121,7 +122,7 @@ test("closing target Numbers window mid-sequence reports incomplete and writes z
 
 		const run2 = await callDaemonTool(
 			TRANSFER_LATEST_QUOTE_TOOL.name,
-			{ mode: "background", numbersDocName: targetNumbers.docName },
+			{ mode: "background", numbersDocName: targetNumbers.docName, numbersDocPath: targetDocPath },
 			socketPath,
 		);
 

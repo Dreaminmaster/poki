@@ -64,15 +64,12 @@ export async function writeAndVerifyQuoteDemoMode(
 	applyExecutionMode("demo");
 
 	try {
-		const docNameStripped = target.docName.replace(/\.numbers$/i, "");
 		const findRes = await executeFind("demo_find_numbers", { bundleId: "com.apple.Numbers" }, undefined, undefined, ctx);
 		const windows = (findRes.details as BridgeFindDetails | undefined)?.windows ?? [];
-		const docWin = windows.find((w) => {
-			const title = String(w.windowTitle ?? "");
-			return title === target.docName || title === docNameStripped || title.includes(docNameStripped);
-		});
+		const { windowId } = isNumbersDocumentOpen(target);
+		const docWin = windowId === undefined ? undefined : windows.find((w) => w.windowId === windowId);
 
-		if (!docWin?.windowRef || !isNumbersDocumentOpen(target).open) {
+		if (!docWin?.windowRef) {
 			return {
 				ok: false,
 				ms: +(performance.now() - t0).toFixed(2),
@@ -117,7 +114,7 @@ export async function writeAndVerifyQuoteDemoMode(
 		const cellA2X = Math.round(hdrRef.x + hdrRef.w * 0.5);
 		const cellA2Y = Math.round(hdrRef.y + hdrRef.h + Math.max(14, Math.round(hdrRef.h * 1.1)));
 
-		if (!isNumbersDocumentOpen(target).open) {
+		if (isNumbersDocumentOpen(target).windowId !== windowId) {
 			return {
 				ok: false,
 				ms: +(performance.now() - t0).toFixed(2),
