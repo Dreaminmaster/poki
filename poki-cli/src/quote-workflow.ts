@@ -1,4 +1,4 @@
-import { executeFind, executeObserve } from "../vendor/pi-computer-use/src/bridge.ts";
+import { executeObserve } from "../vendor/pi-computer-use/src/bridge.ts";
 import type { ExtensionContext } from "../vendor/pi-computer-use/src/host.ts";
 import { findDemoMailWindows } from "./demo-mail-viewer.ts";
 import { writeAndVerifyQuoteDemoMode } from "./demo-writer.ts";
@@ -8,11 +8,11 @@ import {
 	areCellsEmpty,
 	compareRowCellByCell,
 	getFrontmostApp,
+	isNumbersDocumentOpen,
 	writeAndReadbackQuoteAppleScript,
 } from "./numbers.ts";
 import type { StateFreshnessGuard } from "./state-guard.ts";
 import {
-	type BridgeFindDetails,
 	type BridgeObserveDetails,
 	type ExecutionMode,
 	type NumbersCells,
@@ -105,6 +105,7 @@ export async function runTransferLatestQuote(
 		validated.value;
 	const numbersTarget: NumbersTarget = {
 		docName: numbersDocName,
+		docPath: validated.value.numbersDocPath,
 		sheetIndex: numbersSheetIndex,
 		tableIndex: numbersTableIndex,
 	};
@@ -235,16 +236,10 @@ export async function runTransferLatestQuote(
 	});
 
 	const tTarget0 = performance.now();
-	const findNumRes = await executeFind("wf_find_numbers", { bundleId: "com.apple.Numbers" }, undefined, undefined, ctx);
+	const targetOpen = isNumbersDocumentOpen(numbersTarget);
 	const verifyTargetWindowMs = +(performance.now() - tTarget0).toFixed(2);
-	const strippedTargetName = numbersTarget.docName.replace(/\.numbers$/i, "");
-	const numWindows = (findNumRes.details as BridgeFindDetails | undefined)?.windows ?? [];
-	const targetNumWin = numWindows.find((w) => {
-		const title = String(w.windowTitle ?? "");
-		return title === numbersTarget.docName || title === strippedTargetName || title.includes(strippedTargetName);
-	});
 
-	if (!targetNumWin) {
+	if (!targetOpen.open) {
 		const errorMessage = `Target Numbers window '${numbersTarget.docName}' is closed; stopped without writing to any other window.`;
 		steps.push({
 			step: "verify_target_window",
@@ -276,7 +271,7 @@ export async function runTransferLatestQuote(
 		step: "verify_target_window",
 		verification: "verified",
 		durationMs: verifyTargetWindowMs,
-		detail: `Verified target Numbers window '${targetNumWin.windowTitle}' (${targetNumWin.windowRef}) is open.`,
+		detail: `Verified target Numbers window '${numbersTarget.docName}' is open.`,
 	});
 
 	const commandToWriteStartMs = +(commandToFirstActionStartMs + (performance.now() - tTotal0)).toFixed(2);

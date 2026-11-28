@@ -86,11 +86,9 @@ export async function openDemoMailWindow(
 	while (Date.now() < deadline) {
 		await new Promise((resolve) => setTimeout(resolve, 60));
 		const windows = await findDemoMailWindows(ctx);
-		const match =
-			windows.find((w) => !beforePids.has(w.pid)) ??
-			(options?.expectedTitleSubstr
-				? windows.find((w) => w.windowTitle.includes(options.expectedTitleSubstr!))
-				: windows[0]);
+		const match = windows.find((w) =>
+			!beforePids.has(w.pid) && (!options?.expectedTitleSubstr || w.windowTitle.includes(options.expectedTitleSubstr)),
+		);
 		if (match) {
 			return {
 				pid: match.pid,
