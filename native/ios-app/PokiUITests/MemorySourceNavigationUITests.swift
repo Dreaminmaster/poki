@@ -127,6 +127,115 @@ final class MemorySourceNavigationUITests: XCTestCase {
                        "Selecting an opening greeting must not expose unrelated opening content")
     }
 
+    /// Exercise the real SwiftUI menu and system document picker. The fixture only
+    /// creates a synthetic JSON file, never invokes the application's import handler.
+    /// The separate hosted ChatHarness case verifies no model request before manual send.
+    func testOwnerBackupSystemPickerImportsArchivedConversation() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-pokiUITestOwnerBackupPicker", "YES",
+                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        let more = app.buttons["memory.more"]
+        guard more.waitForExistence(timeout: 20) else {
+            XCTFail("Memory must expose its real More menu")
+            return
+        }
+        more.tap()
+        let importAction = app.buttons["Import Memory"]
+        guard importAction.waitForExistence(timeout: 10) else {
+            XCTFail("Memory must expose its real Import Memory action")
+            return
+        }
+        importAction.tap()
+
+        let fileName = "Poki-owner-backup-fixture"
+        let filePredicate = NSPredicate(format: "label ==[c] %@ OR label ==[c] %@",
+                                       fileName, fileName + ".json")
+        let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+        func visible(_ predicate: NSPredicate) -> XCUIElement? {
+            let local = app.descendants(matching: .any).matching(predicate).firstMatch
+            if local.exists && local.isHittable { return local }
+            if files.state == .runningForeground {
+                let remote = files.descendants(matching: .any).matching(predicate).firstMatch
+                if remote.exists && remote.isHittable { return remote }
+            }
+            return nil
+        }
+        func tapLocation(_ name: String) -> Bool {
+            let predicate = NSPredicate(format: "label ==[c] %@", name)
+            guard let item = visible(predicate) else { return false }
+            item.tap()
+            return true
+        }
+        screenshot(app, name: "Owner backup system document picker")
+        // A fresh simulator may start in Recents, Browse, or an existing location.
+        // Use visible picker controls only; never inject a URL or call importFile.
+        for _ in 0..<5 where visible(filePredicate) == nil {
+            if tapLocation("On My iPhone") { continue }
+            if tapLocation("Poki") { continue }
+            if tapLocation("Browse") { continue }
+            break
+        }
+        guard let file = visible(filePredicate) else {
+            screenshot(app, name: "Owner backup file not found in picker")
+            XCTFail("The real document picker must expose the synthetic backup file: \(app.debugDescription)")
+            return
+        }
+        file.tap()
+
+        let note = app.staticTexts["Synthetic owner backup import marker"]
+        guard note.waitForExistence(timeout: 20) else {
+            screenshot(app, name: "Owner backup after selection")
+            XCTFail("Selecting the file must import its Memory note")
+            return
+        }
+        let summary = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "app's saved sessions")).firstMatch
+        for _ in 0..<5 where !summary.exists { app.swipeUp() }
+        XCTAssertTrue(summary.waitForExistence(timeout: 10), "The owner import should report that saved sessions were restored")
+        screenshot(app, name: "Owner backup successful import")
+
+        // Find the newly imported conversation through the actual archive search.
+        let back = app.buttons["BackButton"]
+        guard back.waitForExistence(timeout: 10), back.isHittable else {
+            XCTFail("The owner must be able to return to Settings")
+            return
+        }
+        back.tap()
+        let archive = app.descendants(matching: .any)["details.searchConversations"]
+        guard archive.waitForExistence(timeout: 15) else {
+            XCTFail("Settings must expose archived conversations")
+            return
+        }
+        for _ in 0..<6 where !archive.isHittable { app.swipeUp() }
+        archive.tap()
+        let search = app.searchFields.firstMatch
+        if !search.waitForExistence(timeout: 3) {
+            let list = app.collectionViews.firstMatch
+            if list.exists { list.swipeDown() } else { app.swipeDown() }
+        }
+        if !search.exists {
+            let reveal = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Search")).firstMatch
+            if reveal.exists && reveal.isHittable { reveal.tap() }
+        }
+        guard search.waitForExistence(timeout: 10) else {
+            XCTFail("The archive must expose native search")
+            return
+        }
+        search.tap()
+        search.typeText("Synthetic archived owner backup task")
+        let hit = app.buttons["search.message"].firstMatch
+        guard hit.waitForExistence(timeout: 20) else {
+            XCTFail("The conversation imported through Files must be searchable")
+            return
+        }
+        hit.tap()
+        let transcript = app.staticTexts["Synthetic archived owner backup task"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 15))
+        screenshot(app, name: "Imported owner backup conversation transcript")
+    }
+
     func testNarrowMemorySourceOpensActualTranscriptWithoutReplacingDraft() throws {
         // Starts a genuine ChatModel.send using a held HTTP fixture request.
         // A narrow idle chat intentionally restores the saved conversation
