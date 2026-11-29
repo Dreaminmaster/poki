@@ -142,47 +142,91 @@ final class MemorySourceNavigationUITests: XCTestCase {
             XCTFail("Memory must expose its real More menu")
             return
         }
+        XCTAssertFalse(app.staticTexts["Synthetic owner backup import marker"].exists,
+                       "The fixture must not import the backup before the owner selects it")
         more.tap()
         let importAction = app.buttons["Import Memory"]
-        guard importAction.waitForExistence(timeout: 10) else {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: importAction)
+        guard XCTWaiter.wait(for: [ready], timeout: 15) == .completed else {
             XCTFail("Memory must expose its real Import Memory action")
             return
         }
         importAction.tap()
 
         let fileName = "Poki-owner-backup-fixture"
-        let filePredicate = NSPredicate(format: "label ==[c] %@ OR label ==[c] %@",
-                                       fileName, fileName + ".json")
+        let filePredicate = NSPredicate(format: "identifier BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@",
+                                       fileName, fileName)
         let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
-        func visible(_ predicate: NSPredicate) -> XCUIElement? {
-            let local = app.descendants(matching: .any).matching(predicate).firstMatch
-            if local.exists && local.isHittable { return local }
-            if files.state == .runningForeground {
-                let remote = files.descendants(matching: .any).matching(predicate).firstMatch
-                if remote.exists && remote.isHittable { return remote }
+        let folderPredicate = NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@",
+                                          "Poki, Container", "Poki, ")
+        // Run #47 exposed the real picker hierarchy: File View > Cell
+        // "Poki, Container", while "On My iPhone" is also a static navigation
+        // title. Scope file/folder matching to that collection, never the title.
+        func fileView(_ root: XCUIApplication) -> XCUIElement {
+            root.collectionViews["File View"]
+        }
+        func visibleCell(_ predicate: NSPredicate) -> XCUIElement? {
+            for root in (files.state == .runningForeground ? [app, files] : [app]) {
+                let collection = fileView(root)
+                guard collection.exists else { continue }
+                let cells = collection.cells.matching(predicate)
+                for cell in cells.allElementsBoundByIndex where cell.isHittable {
+                    return cell
+                }
             }
             return nil
         }
-        func tapLocation(_ name: String) -> Bool {
-            let predicate = NSPredicate(format: "label ==[c] %@", name)
-            guard let item = visible(predicate) else { return false }
-            item.tap()
-            return true
+        func waitForCell(_ predicate: NSPredicate, timeout: TimeInterval = 15) -> XCUIElement? {
+            let deadline = Date().addingTimeInterval(timeout)
+            repeat {
+                if let cell = visibleCell(predicate) { return cell }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            } while Date() < deadline
+            return nil
+        }
+        let picker = app.descendants(matching: .any)["Browse View (Picker)"]
+        let browse = app.tabBars.buttons["Browse"]
+        guard browse.waitForExistence(timeout: 20) || picker.exists else {
+            XCTFail("Import Memory must present the system document picker")
+            return
         }
         screenshot(app, name: "Owner backup system document picker")
-        // A fresh simulator may start in Recents, Browse, or an existing location.
-        // Use visible picker controls only; never inject a URL or call importFile.
-        for _ in 0..<5 where visible(filePredicate) == nil {
-            if tapLocation("On My iPhone") { continue }
-            if tapLocation("Poki") { continue }
-            if tapLocation("Browse") { continue }
-            break
+
+        if visibleCell(filePredicate) == nil && visibleCell(folderPredicate) == nil {
+            if browse.exists && browse.isHittable { browse.tap() }
+            if visibleCell(folderPredicate) == nil && visibleCell(filePredicate) == nil {
+                // On the locations screen the row is a cell/button; only tap
+                // its visible row, not a same-named navigation title.
+                let location = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@",
+                                                               "On My iPhone")).firstMatch
+                if location.waitForExistence(timeout: 5), location.isHittable {
+                    location.tap()
+                } else {
+                    let locationButton = app.buttons["On My iPhone"]
+                    if locationButton.exists && locationButton.isHittable {
+                        locationButton.tap()
+                    } else if !app.navigationBars.staticTexts["On My iPhone"].exists {
+                        // The system picker can expose a static text row
+                        // without a parent cell, but never use its nav title.
+                        let locations = app.staticTexts.matching(NSPredicate(format: "label == %@", "On My iPhone"))
+                        let title = app.navigationBars.staticTexts["On My iPhone"]
+                        if !title.exists, let row = locations.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                            row.tap()
+                        }
+                    }
+                }
+            }
         }
-        guard let file = visible(filePredicate) else {
+        if visibleCell(filePredicate) == nil, let folder = waitForCell(folderPredicate) {
+            screenshot(app, name: "Owner backup Poki folder")
+            folder.tap()
+        }
+        guard let file = waitForCell(filePredicate, timeout: 20) else {
             screenshot(app, name: "Owner backup file not found in picker")
             XCTFail("The real document picker must expose the synthetic backup file: \(app.debugDescription)")
             return
         }
+        screenshot(app, name: "Owner backup file before selection")
         file.tap()
 
         let note = app.staticTexts["Synthetic owner backup import marker"]
