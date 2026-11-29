@@ -19,11 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: owner-backup-import-808-review
+          - pr: owner-backup-system-picker-808
             device: iPhone
-            ref: 0f77bcaa5233268f6f64a7b1f0788b27f630058b
-            tests: 'SessionBackupRestoreTests:5 ChatHarnessTests/testOwnerBackupFileImportWaitsForManualContinuation:1'
-            ui_tests: ''
+            ref: 2158e0c1f46a0d406ed527101aec41e95a62c8aa
+            tests: ''
+            ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
     runs-on: xcode-27
@@ -142,6 +142,17 @@ jobs:
           cargo build --release --locked --target aarch64-apple-ios-sim --manifest-path native/launcher/Cargo.toml
           native/ios-app/scripts/make-assets.sh
           xcodegen generate --spec native/ios-app/project.yml
+      - name: Expose only the synthetic test document in the fresh simulator
+        if: matrix.pr == 'owner-backup-system-picker-808'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PLIST=native/ios-app/Poki/Info.plist
+          # Debug fixture lives in Documents, not AgentBackup. This change is
+          # confined to the test build and is never shipped or pushed upstream.
+          /usr/libexec/PlistBuddy -c 'Set :LSSupportsOpeningDocumentsInPlace true' "$PLIST" || /usr/libexec/PlistBuddy -c 'Add :LSSupportsOpeningDocumentsInPlace bool true' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$PLIST" | grep -Fx true
+          /usr/libexec/PlistBuddy -c 'Print :LSSupportsOpeningDocumentsInPlace' "$PLIST" | grep -Fx true
       - name: Identify Codex Voice cache inputs
         id: voice-cache
         shell: bash
