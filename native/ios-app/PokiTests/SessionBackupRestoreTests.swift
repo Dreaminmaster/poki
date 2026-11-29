@@ -1,4 +1,5 @@
 import XCTest
+import PokiCore
 @testable import Poki
 
 /// Imported backups never restore a running task engine. Keep interrupted
@@ -80,6 +81,27 @@ final class SessionBackupRestoreTests: XCTestCase {
         XCTAssertEqual(restored.entries[1].interrupted, true)
         try store.restore(data)
         XCTAssertEqual(store.session(original.id), restored, "The same backup must not replace the task card")
+    }
+
+    func testInvalidBackupBatchDoesNotRestoreAnyConversation() throws {
+        let store = SessionStore(folder: folder, defaults: defaults)
+        let valid = try JSON.parse(String(decoding: backup(session(live: true)), as: UTF8.self))
+        var invalid = session(live: true)
+        invalid.id = "../outside"
+        let malformed = try JSON.parse(String(decoding: backup(invalid), as: UTF8.self))
+        XCTAssertThrowsError(try store.restoreBackupSessions(["sessions": .array([valid, malformed])]))
+        XCTAssertTrue(store.sessions.isEmpty, "Validate the entire batch before writing any conversation")
+    }
+
+    func testAgentMemoryImportDoesNotRestoreAppOwnedExtras() throws {
+        let source = RoutineStore(url: nil)
+        let encoded = try JSON.parse(String(decoding: backup(session(live: true)), as: UTF8.self))
+        source.extrasProvider = { ["sessions": .array([encoded])] }
+        let data = try source.exportData(includeExtras: true)
+        let target = RoutineStore(url: nil)
+        target.extrasRestorer = { _ in XCTFail("An external memory import must not restore conversation extras") }
+        let result = try target.importData(data, by: "an MCP client")
+        XCTAssertFalse(result.contains("saved sessions"))
     }
 
     func testCompletedLocalCopyWinsOverOlderLiveBackup() throws {

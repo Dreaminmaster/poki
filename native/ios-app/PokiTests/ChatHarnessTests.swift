@@ -2452,14 +2452,20 @@ final class ChatHarnessTests: XCTestCase {
         XCTAssertTrue(server.requests.isEmpty, "Import must not send a model request")
         XCTAssertTrue(chat.savedCalls.isEmpty, "Import must not replay saved actions")
 
+        let reopened = SessionStore(folder: folder.appendingPathComponent("Sessions"), defaults: defaults)
+        XCTAssertEqual(reopened.session(saved.id), restored, "The import must survive reopening the store")
         chat.restore(restored)
         XCTAssertTrue(server.requests.isEmpty, "Opening history must not run the task")
+        let completed = expectation(description: "manual continuation finished")
+        ChatModel.afterTask = { _ in completed.fulfill() }
         chat.send("continue")
-        await fulfillment(of: [received], timeout: 10)
+        await fulfillment(of: [received, completed], timeout: 10)
         let payload = Self.json(try XCTUnwrap(server.requests.first))
         XCTAssertTrue(payload.contains(task), "The owner's continuation must reach the actual model request")
         XCTAssertTrue(payload.contains(evidence), "The model must receive the prior action evidence")
-        chat.stop()
+        XCTAssertFalse(chat.running)
+        sessions.flush()
+        ChatModel.afterTask = nil
     }
 
     func testInterruptedConversationReachesModelAfterReload() async throws {
