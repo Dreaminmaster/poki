@@ -27,6 +27,10 @@ enum MemorySourceUITestFixture {
 
     static func installIfRequested() {
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("-pokiUITestOwnerBackupPicker") {
+            installOwnerBackupPickerFixture()
+            return
+        }
         let searchFixture = args.contains("-pokiUITestConversationSearch")
         guard args.contains("-pokiUITestMemorySource") || searchFixture else { return }
         let defaults = UserDefaults.standard
@@ -90,6 +94,41 @@ enum MemorySourceUITestFixture {
             )
         } catch {
             assertionFailure("Memory source UI fixture failed to seed: \(error)")
+        }
+    }
+    /// Only the picker test's fresh simulator uses this synthetic backup. Put the
+    /// file in Documents (not AgentBackup) so app startup cannot restore it.
+    /// The fork-only CI build exposes Documents to Files; release builds are unchanged.
+    private static func installOwnerBackupPickerFixture() {
+        let defaults = UserDefaults.standard
+        defaults.set("memory", forKey: "pokiScreen")
+        defaults.set(FirstRun.Record.done.rawValue, forKey: FirstRun.key)
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        do {
+            let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                     appropriateFor: nil, create: true)
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            let marker = "Synthetic archived owner backup task"
+            var request = ChatEntry(.you(marker, delivered: true))
+            request.at = now
+            var plan = ChatEntry(.plan([]))
+            plan.at = now
+            var receipt = ChatEntry(.step("Synthetic earlier action was confirmed", ok: true))
+            receipt.at = now
+            let session = SavedSession(id: "poki-uitest-owner-picker", kind: .poki,
+                                       title: marker, started: now, updated: now,
+                                       live: true, outcome: nil,
+                                       entries: [request, plan, receipt], calls: [], archived: now)
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let encoded = try JSON.parse(String(decoding: encoder.encode(session), as: UTF8.self))
+            let backup = RoutineStore(url: nil)
+            _ = backup.remember("Synthetic owner backup import marker", by: RoutineStore.owner)
+            backup.extrasProvider = { ["sessions": .array([encoded])] }
+            try backup.exportData(includeExtras: true).write(
+                to: folder.appendingPathComponent("Poki-owner-backup-fixture.json"), options: .atomic)
+        } catch {
+            assertionFailure("Owner backup picker fixture failed: \(error)")
         }
     }
 }
