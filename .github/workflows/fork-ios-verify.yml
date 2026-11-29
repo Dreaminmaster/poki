@@ -19,18 +19,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: backup-restore-stable-051-positive
+          - pr: owner-backup-import-808-review
             device: iPhone
-            ref: 0bf8e08b9dc444a7f40feea789c50ec89e67b997
-            tests: 'SessionBackupRestoreTests:3 SessionArchiveTests:16'
+            ref: 0f77bcaa5233268f6f64a7b1f0788b27f630058b
+            tests: 'SessionBackupRestoreTests:5 ChatHarnessTests/testOwnerBackupFileImportWaitsForManualContinuation:1'
             ui_tests: ''
             expected_baseline: false
-          - pr: backup-restore-stable-051-negative
-            device: iPhone
-            ref: 1d6261071f4e38592a1e81713de2ea51514ae989
-            tests: ''
-            ui_tests: ''
-            expected_baseline: true
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
     runs-on: xcode-27
     # 0.5.0 adds the pinned Codex Voice Rust workspace to the first clean build.
@@ -215,6 +209,7 @@ jobs:
           for spec in $TEST_SUITES; do
             suite="${spec%%:*}"
             minimum="${spec##*:}"
+            stem="${suite//\//-}"
             # Duo-only cases are excluded from this ordinary-iPhone validation.
             # Pass these fixed exclusions to every invocation. They are ignored by
             # non-scroll suites; unlike an empty array this is safe with macOS Bash
@@ -226,11 +221,11 @@ jobs:
               -skip-testing:PokiTests/ChatScrollTests/testFoldedDuoHomeRespectsItsLeadingSafeArea \
               -skip-testing:PokiTests/ChatScrollTests/testDuoHomeRestoresItsLeadingSafeAreaWhenFoldedDuringACompanionTask \
               -parallel-testing-enabled NO \
-              -resultBundlePath out/$suite.xcresult \
+              -resultBundlePath out/$stem.xcresult \
               CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
-              2>&1 | tee "out/$suite.log"
-            xcrun xcresulttool get test-results summary --path "out/$suite.xcresult" | tee "out/$suite.json"
-            python3 - "$suite" "$minimum" <<'PY'
+              2>&1 | tee "out/$stem.log"
+            xcrun xcresulttool get test-results summary --path "out/$stem.xcresult" | tee "out/$stem.json"
+            python3 - "$stem" "$minimum" <<'PY'
           import json, sys
           suite, minimum = sys.argv[1:]
           d = json.load(open(f"out/{suite}.json"))
