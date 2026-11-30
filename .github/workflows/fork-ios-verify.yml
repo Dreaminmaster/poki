@@ -21,14 +21,14 @@ jobs:
         include:
           - pr: owner-backup-system-picker-808
             device: iPhone
-            ref: a05ae6102134df035060dca0cf8ff5cc6f5e03bc
+            ref: 6f915ac9bf10eeb13ced4f34b52744a63cbe5328
             tests: ''
             ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
             expected_baseline: false
           - pr: search-consistency-052-viewport
             device: iPhone
-            ref: f4e8c719e4dbe37fb63149059bae8020198d7c8d
-            tests: 'ChatScrollTests/testExactSearchJumpReachesAnEarlierEntryBeforeAcknowledgement:1'
+            ref: cea18de46b1f57462844689cb956e6a6305a801e
+            tests: 'ConversationSearchTests:18 SessionArchiveTests:19 ChatScrollTests/testExactSearchJumpReachesAnEarlierEntryBeforeAcknowledgement:1'
             ui_tests: 'testConversationSearchOpensNormalMessageAtExactHit testConversationSearchRevealsSelectedGreetingOnly testNarrowMemorySourceOpensActualTranscriptWithoutReplacingDraft'
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
