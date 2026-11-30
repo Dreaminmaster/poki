@@ -19,11 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: owner-backup-system-picker-808
+          - pr: search-consistency-052-review
             device: iPhone
-            ref: 1179aa9d78af8a9c5c6a44784eb94ebdb3e16aa7
-            tests: ''
-            ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
+            ref: db3e3cb4ab2ea37e0ccf78bdd635d975dab76f16
+            tests: 'ConversationSearchTests:18 SessionArchiveTests:19'
+            ui_tests: 'testConversationSearchOpensNormalMessageAtExactHit testConversationSearchRevealsSelectedGreetingOnly testNarrowMemorySourceOpensActualTranscriptWithoutReplacingDraft'
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
     runs-on: xcode-27
