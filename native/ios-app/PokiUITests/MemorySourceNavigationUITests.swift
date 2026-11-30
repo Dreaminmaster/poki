@@ -145,13 +145,30 @@ final class MemorySourceNavigationUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Synthetic owner backup import marker"].exists,
                        "The fixture must not import the backup before the owner selects it")
         more.tap()
-        let importAction = app.buttons["Import Memory"]
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: importAction)
-        guard XCTWaiter.wait(for: [ready], timeout: 15) == .completed else {
-            XCTFail("Memory must expose its real Import Memory action")
+        let importAction = app.buttons["Import Memory"].firstMatch
+        // #51's actual recording showed the menu open for 15s while the
+        // virtual button failed its hittability predicate. Use its rendered
+        // frame for a real touch, requiring the resulting picker to appear.
+        func tapVisibleFrame(_ element: XCUIElement) -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            let bounds = app.frame
+            guard !frame.isEmpty, bounds.contains(frame) else { return false }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX - bounds.minX, dy: frame.midY - bounds.minY)).tap()
+            return true
+        }
+        let importText = app.staticTexts["Import Memory"].firstMatch
+        guard importAction.waitForExistence(timeout: 15) || importText.exists else {
+            screenshot(app, name: "Import Memory action missing")
+            XCTFail("Memory must expose its real Import Memory action: \(app.debugDescription)")
             return
         }
-        importAction.tap()
+        screenshot(app, name: "Owner Memory import menu")
+        guard tapVisibleFrame(importText) || tapVisibleFrame(importAction) else {
+            XCTFail("The visible Import Memory action must have a usable frame")
+            return
+        }
 
         let fileName = "Poki-owner-backup-fixture"
         let filePredicate = NSPredicate(format: "identifier BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@",
@@ -221,9 +238,7 @@ final class MemorySourceNavigationUITests: XCTestCase {
             // picker remained at its root. Tap the actual folder icon (the
             // upper part of the observed icon-mode cell) rather than whitespace.
             let image = folder.images.firstMatch
-            if image.exists && image.isHittable {
-                image.tap()
-            } else {
+            if !tapVisibleFrame(image) {
                 folder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23)).tap()
             }
         }
@@ -240,12 +255,12 @@ final class MemorySourceNavigationUITests: XCTestCase {
                 // not committed it. Choose it before checking file results.
                 let suggestion = app.tables["DOCItemCollectionViewSearchSuggestionsTableViewIdentifier"]
                     .cells.containing(.staticText, identifier: "Name Contains “" + fileName + "”").firstMatch
-                if suggestion.waitForExistence(timeout: 10), suggestion.isHittable {
-                    suggestion.tap()
+                if suggestion.waitForExistence(timeout: 10), tapVisibleFrame(suggestion) {
+                    // The visible name suggestion was selected by a real touch.
                 } else {
                     let nameSuggestion = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Name Contains", fileName)).firstMatch
-                    if nameSuggestion.exists && nameSuggestion.isHittable {
-                        nameSuggestion.tap()
+                    if tapVisibleFrame(nameSuggestion) {
+                        // The visible name suggestion was selected by a real touch.
                     } else {
                         search.typeText("\n")
                     }
