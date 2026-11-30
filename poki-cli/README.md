@@ -49,6 +49,26 @@ node src/cli.ts pair revoke <tokenId>
 node src/cli.ts test-mcp --runs 10 --mode background --restart-daemon
 ```
 
+## Shared files
+
+A paired client can search Desktop and Downloads using the authenticated MCP endpoint.
+Pass `--allow-dir /path/to/folder` to `serve` for each additional directory. They receive
+the identifiers `custom-1`, `custom-2`, and so on in argument order. macOS must grant
+the process access to the selected folders.
+
+- `list_mac_files` accepts optional `query` (case-insensitive filename substring), `directory`
+  (`desktop`, `downloads`, or a custom identifier), and `limit` (1–100, default 50).
+  The JSON text result contains `ok` and `files`, newest first, including nested files.
+  Each entry has `fileId`, `name`, `size` in bytes, `mimeType`, `category` (image, document,
+  or other), and `modifiedAt` as a UTC ISO timestamp.
+- `fetch_mac_file` accepts a `fileId` from the list. It returns `ok`, the same metadata,
+  `sha256` (lowercase hexadecimal), and `contentBase64`. The default limit is 25 MiB.
+  Set `--max-file-bytes` to an integer from 1 to 134217728 to change it.
+- Hidden entries, symbolic links and oversized files are excluded. File errors set MCP
+  `isError` and return JSON text with `ok: false`, `errorMessage` and `errorCode`
+  (`access_denied`, `file_not_found`, `file_too_large`, `file_changed`, or `read_failed`).
+  Requests without a valid Bearer token receive HTTP 401.
+
 ## Tests
 
 ```bash

@@ -436,6 +436,16 @@ async function runPairCommand(args: string[]): Promise<void> {
 }
 
 async function runServeCommand(args: string[]): Promise<void> {
+	const allowDirs: string[] = [];
+	let maxFileBytes: number | undefined;
+	for (let index = 0; index < args.length; index++) {
+		const flag = args[index];
+		if (flag !== "--allow-dir" && flag !== "--max-file-bytes") continue;
+		const value = args[++index];
+		if (!value || value.startsWith("--")) throw new Error(`Missing value for ${flag}.`);
+		if (flag === "--allow-dir") allowDirs.push(value);
+		else maxFileBytes = Number(value);
+	}
 	const socketPath = resolveDaemonSocketPath(getFlag(args, "--socket"));
 	const authDir = resolveAuthDir(getFlag(args, "--auth-dir"));
 	const host = getFlag(args, "--host") ?? DEFAULT_MCP_HTTP_HOST;
@@ -457,6 +467,8 @@ async function runServeCommand(args: string[]): Promise<void> {
 		writeToStderr: true,
 	});
 	const handle = await startPokiMcpHttpServer({
+		allowDirs,
+		maxFileBytes,
 		host,
 		port: portRaw,
 		daemonSocketPath: socketPath,
@@ -711,7 +723,7 @@ async function main(): Promise<void> {
 				"  daemon start [--foreground] [--socket <path>]",
 				"  daemon stop [--socket <path>]",
 				"  daemon status [--socket <path>]",
-				"  serve [--host 0.0.0.0] [--port 47210] [--socket <path>] [--auth-dir <dir>] [--service-name <name>] [--mac-name <name>] [--no-bonjour] [--log-file <path>]",
+				"  serve [--allow-dir <path>]... [--max-file-bytes <bytes>] [--host 0.0.0.0] [--port 47210] [--socket <path>] [--auth-dir <dir>] [--service-name <name>] [--mac-name <name>] [--no-bonjour] [--log-file <path>]",
 				"  pair create [--label <name>] [--ttl <seconds>] [--url <baseUrl>] [--host <host>] [--port <port>] [--name <macName>] [--no-qr] [--auth-dir <dir>] [--json]",
 				"  pair list [--auth-dir <dir>] [--json]",
 				"  pair revoke <tokenId | --all> [--auth-dir <dir>] [--json]",

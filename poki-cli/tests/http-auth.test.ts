@@ -231,8 +231,8 @@ test("POST /mcp rejects missing, wrong, and revoked Bearer tokens with zero desk
 		try {
 			const tools = await mcpClient.listTools();
 			assert.deepEqual(
-				tools.map((t) => t.name),
-				[TRANSFER_LATEST_QUOTE_TOOL.name],
+				tools.map((t) => t.name).sort(),
+				["fetch_mac_file", "list_mac_files", TRANSFER_LATEST_QUOTE_TOOL.name],
 			);
 
 			const lowLevelRes = await fetch(mcpUrl, {

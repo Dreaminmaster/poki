@@ -15,6 +15,7 @@ import {
 	type BonjourHandle,
 } from "./bonjour.ts";
 import { callDaemonTool, listDaemonTools } from "./client.ts";
+import { MacFiles, fileFailure } from "./mac-files.ts";
 import { resolveDaemonSocketPath } from "./daemon.ts";
 import { clearActiveServerInfo, detectMacDisplayName, writeActiveServerInfo } from "./pair-link.ts";
 import { TRANSFER_LATEST_QUOTE_TOOL, type HighLevelToolDescriptor, type TransferQuoteRequest } from "./types.ts";
@@ -42,6 +43,8 @@ const TRANSFER_QUOTE_INPUT_SCHEMA = z
 	.strict();
 
 export interface PokiMcpHttpServerOptions {
+	allowDirs?: string[];
+	maxFileBytes?: number;
 	host?: string;
 	port?: number;
 	daemonSocketPath?: string;
@@ -155,6 +158,7 @@ class SlidingWindowFailureLimiter {
 export async function startPokiMcpHttpServer(
 	options?: PokiMcpHttpServerOptions,
 ): Promise<PokiMcpHttpServerHandle> {
+	const files = new MacFiles(options?.allowDirs, options?.maxFileBytes);
 	const host = options?.host?.trim() || DEFAULT_MCP_HTTP_HOST;
 	const requestedPort = options?.port ?? DEFAULT_MCP_HTTP_PORT;
 	const macName = options?.macName?.trim() || detectMacDisplayName();
@@ -189,6 +193,27 @@ export async function startPokiMcpHttpServer(
 				},
 			},
 		);
+
+		async function fileCall(tool: string, read: () => Promise<{ ok: boolean }>) {
+			const start = performance.now();
+			const result = await read().catch(fileFailure);
+			audit.log({ event: "mcp_tool_called", tokenId: requestTimingStorage.getStore()!.tokenId,
+				tool, ok: result.ok, durationMs: performance.now() - start });
+			return { content: [{ type: "text" as const, text: JSON.stringify(result) }], isError: !result.ok };
+		}
+
+		server.registerTool("list_mac_files", {
+			description: "Find files in the paired Mac's shared folders, newest first. Use the returned fileId to fetch a file.",
+			inputSchema: z.object({
+				query: z.string().max(256).optional(),
+				directory: z.string().min(1).max(64).optional().describe("desktop, downloads, or custom-N in command-line order"),
+				limit: z.number().int().min(1).max(100).optional(),
+			}).strict(),
+		}, (args) => fileCall("list_mac_files", () => files.list(args)));
+		server.registerTool("fetch_mac_file", {
+			description: "Read a shared file by its fileId and return its bytes as base64 with a SHA-256 digest.",
+			inputSchema: z.object({ fileId: z.string().min(1).max(4096) }).strict(),
+		}, ({ fileId }) => fileCall("fetch_mac_file", () => files.fetch(fileId)));
 
 		const tools = await getHighLevelTools();
 		for (const descriptor of tools) {
