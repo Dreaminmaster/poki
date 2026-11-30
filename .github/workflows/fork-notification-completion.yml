@@ -1,0 +1,27 @@
+name: Fork notification completion verification
+on:
+  push:
+    branches: [ci/notification-completion-052-review]
+    paths: [.github/workflows/fork-notification-completion.yml]
+permissions:
+  contents: read
+jobs:
+  notification:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4de29353ee3f157f8bdbbefa91a02db122017702
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify exact revision and actual delegate fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4de29353ee3f157f8bdbbefa91a02db122017702"
+          git diff --check 1772435bc0672e02c1b1cb6f4aeeec567a9009e0 HEAD
+          xcodebuild -version
+          swift --version
+          node --test test/notification-response.test.mjs
