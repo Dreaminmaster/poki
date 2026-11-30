@@ -162,16 +162,14 @@ final class MemorySourceNavigationUITests: XCTestCase {
         // Run #47 exposed the real picker hierarchy: File View > Cell
         // "Poki, Container", while "On My iPhone" is also a static navigation
         // title. Scope file/folder matching to that collection, never the title.
-        func fileView(_ root: XCUIApplication) -> XCUIElement {
-            root.collectionViews["File View"]
-        }
         func visibleCell(_ predicate: NSPredicate) -> XCUIElement? {
             for root in (files.state == .runningForeground ? [app, files] : [app]) {
-                let collection = fileView(root)
-                guard collection.exists else { continue }
-                let cells = collection.cells.matching(predicate)
-                for cell in cells.allElementsBoundByIndex where cell.isHittable {
-                    return cell
+                // Search overlays a second File View on the underlying folder.
+                // Examine both and require a visible matching cell.
+                for collection in root.collectionViews.matching(identifier: "File View").allElementsBoundByIndex {
+                    for cell in collection.cells.matching(predicate).allElementsBoundByIndex where cell.isHittable {
+                        return cell
+                    }
                 }
             }
             return nil
@@ -238,6 +236,21 @@ final class MemorySourceNavigationUITests: XCTestCase {
                 screenshot(app, name: "Owner backup picker before file search")
                 search.tap()
                 search.typeText(fileName)
+                // Run #49 reached the actual name-search suggestion, but had
+                // not committed it. Choose it before checking file results.
+                let suggestion = app.tables["DOCItemCollectionViewSearchSuggestionsTableViewIdentifier"]
+                    .cells.containing(.staticText, identifier: "Name Contains “" + fileName + "”").firstMatch
+                if suggestion.waitForExistence(timeout: 10), suggestion.isHittable {
+                    suggestion.tap()
+                } else {
+                    let nameSuggestion = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Name Contains", fileName)).firstMatch
+                    if nameSuggestion.exists && nameSuggestion.isHittable {
+                        nameSuggestion.tap()
+                    } else {
+                        search.typeText("\n")
+                    }
+                }
+                screenshot(app, name: "Owner backup picker after committing name search")
             }
         }
         guard let file = waitForCell(filePredicate, timeout: 20) else {
