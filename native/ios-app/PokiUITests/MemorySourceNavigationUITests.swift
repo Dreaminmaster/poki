@@ -219,7 +219,26 @@ final class MemorySourceNavigationUITests: XCTestCase {
         }
         if visibleCell(filePredicate) == nil, let folder = waitForCell(folderPredicate) {
             screenshot(app, name: "Owner backup Poki folder")
-            folder.tap()
+            // The previous run tapped the center of the large cell but the
+            // picker remained at its root. Tap the actual folder icon (the
+            // upper part of the observed icon-mode cell) rather than whitespace.
+            let image = folder.images.firstMatch
+            if image.exists && image.isHittable {
+                image.tap()
+            } else {
+                folder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23)).tap()
+            }
+        }
+        // Use the system's own search as a second navigation route if the
+        // container has not opened. Search is scoped to the actual picker,
+        // never the Poki Memory panel or an injected file URL.
+        if waitForCell(filePredicate, timeout: 5) == nil {
+            let search = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].searchFields.firstMatch
+            if search.waitForExistence(timeout: 8), search.isHittable {
+                screenshot(app, name: "Owner backup picker before file search")
+                search.tap()
+                search.typeText(fileName)
+            }
         }
         guard let file = waitForCell(filePredicate, timeout: 20) else {
             screenshot(app, name: "Owner backup file not found in picker")
@@ -277,7 +296,28 @@ final class MemorySourceNavigationUITests: XCTestCase {
         hit.tap()
         let transcript = app.staticTexts["Synthetic archived owner backup task"]
         XCTAssertTrue(transcript.waitForExistence(timeout: 15))
-        screenshot(app, name: "Imported owner backup conversation transcript")
+        let interrupted = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Task interrupted")).firstMatch
+        for _ in 0..<3 where !interrupted.isHittable { app.swipeUp() }
+        XCTAssertTrue(interrupted.waitForExistence(timeout: 15), "The restored task must visibly be interrupted")
+        screenshot(app, name: "Imported owner backup interrupted task")
+
+        let modelReply = app.staticTexts["Synthetic manual continuation received."]
+        XCTAssertFalse(modelReply.exists, "Importing or opening the task must not produce a model reply")
+        let composer = app.textViews["capsule.field"]
+        guard composer.waitForExistence(timeout: 15), composer.isHittable else {
+            XCTFail("The owner must be able to continue the restored task in the real composer")
+            return
+        }
+        composer.tap()
+        composer.typeText("continue")
+        let send = app.buttons["composer.main"]
+        XCTAssertEqual(send.label, "Send")
+        screenshot(app, name: "Owner chooses to continue the interrupted task")
+        send.tap()
+        XCTAssertTrue(modelReply.waitForExistence(timeout: 30),
+                      "The owner's manual send must receive the synthetic model response")
+        screenshot(app, name: "Owner's manual continuation completed")
     }
 
     func testNarrowMemorySourceOpensActualTranscriptWithoutReplacingDraft() throws {
