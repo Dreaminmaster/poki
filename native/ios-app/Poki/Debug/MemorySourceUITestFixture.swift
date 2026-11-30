@@ -104,6 +104,15 @@ enum MemorySourceUITestFixture {
         defaults.set("memory", forKey: "pokiScreen")
         defaults.set(FirstRun.Record.done.rawValue, forKey: FirstRun.key)
         defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        // The recording must exercise a genuine composer send, but never
+        // contact a real model or execute a device action.
+        let provider = CustomProviders.upsert(CustomProvider(
+            endpoints: [CustomEndpoint(url: "https://owner-backup-model.test/v1", api: .chatCompletions)],
+            model: "owner-backup-recording-fixture"
+        ))
+        ModelKeys.selectedProvider = .custom
+        ModelKeys.selectedModel = CustomProviders.choiceID(provider.id, provider.model)
+        URLProtocol.registerClass(OwnerBackupRecordingModelProtocol.self)
         do {
             let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                      appropriateFor: nil, create: true)
@@ -172,6 +181,34 @@ final class MemorySourceLiveModelProtocol: URLProtocol {
         heartbeat?.cancel()
         heartbeat = nil
     }
+}
+
+/// A finite, synthetic SSE model response for the owner-backup recording.
+/// Does not expose tools, trigger actions, or contact a remote service.
+final class OwnerBackupRecordingModelProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host() == "owner-backup-model.test"
+    }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                  headerFields: ["Content-Type": "text/event-stream", "Cache-Control": "no-cache"]) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let chunks = [
+            #"{"id":"owner-backup-fixture","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"Synthetic manual continuation received."},"finish_reason":null}]}"#,
+            #"{"id":"owner-backup-fixture","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#,
+            "[DONE]"
+        ]
+        for chunk in chunks {
+            client?.urlProtocol(self, didLoad: Data(("data: " + chunk + "\n\n").utf8))
+        }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }
 
 #endif
