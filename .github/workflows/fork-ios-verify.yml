@@ -21,7 +21,7 @@ jobs:
         include:
           - pr: owner-backup-system-picker-808
             device: iPhone
-            ref: 4aa86e96c0ead1bc2ca90092f2d19fedf35d717f
+            ref: 1179aa9d78af8a9c5c6a44784eb94ebdb3e16aa7
             tests: ''
             ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
             expected_baseline: false
@@ -286,6 +286,12 @@ jobs:
           TIMEOUT=$(command -v timeout || command -v gtimeout)
           failures=0
           for case_name in $UI_CASES; do
+            video_pid=""
+            if [ "$case_name" = testOwnerBackupSystemPickerImportsArchivedConversation ]; then
+              xcrun simctl io "$UDID" recordVideo --codec=h264 "out/ui-$case_name.mp4" > "out/ui-$case_name-video.log" 2>&1 &
+              video_pid=$!
+              sleep 2
+            fi
             set +e
             "$TIMEOUT" 1800 xcodebuild test-without-building -project native/ios-app/Poki.xcodeproj -scheme Poki \
               -destination "id=$UDID" -derivedDataPath build/history-review \
@@ -296,6 +302,14 @@ jobs:
               2>&1 | tee "out/ui-$case_name.log"
             status=${PIPESTATUS[0]}
             set -e
+            if [ -n "$video_pid" ]; then
+              kill -INT "$video_pid" 2>/dev/null || true
+              wait "$video_pid" || true
+              if [ ! -s "out/ui-$case_name.mp4" ]; then
+                echo "::error::The requested screen recording was not produced"
+                status=1
+              fi
+            fi
             if [ "$status" = 0 ] && xcrun xcresulttool get test-results summary --path "out/ui-$case_name.xcresult" > "out/ui-$case_name.json" && python3 - "$case_name" <<'PY'
           import json, sys
           case = sys.argv[1]
