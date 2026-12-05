@@ -21,7 +21,7 @@ jobs:
         include:
           - pr: owner-backup-system-picker-808
             device: iPhone
-            ref: f87c7a18f7d1f4e827c2be42bd7b75e3ad0b473e
+            ref: 659bafcbadc631f0bbb8781ad5f10d28bd83d10d
             tests: ''
             ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
             expected_baseline: false
@@ -276,6 +276,41 @@ jobs:
           assert "Expected an interrupted task card" in log, log[-4000:]
           print("Both old-code interruption failures reproduced; the older-backup protection still passes.")
           PY
+      - name: Independently verify the installed owner backup fixture before recording
+        if: matrix.pr == 'owner-backup-system-picker-808'
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            APP="build/history-review/Build/Products/Debug-iphonesimulator/Poki.app"
+            BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")"
+            xcrun simctl install "$UDID" "$APP"
+            INSTALLED="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" app)"
+            /usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$INSTALLED/Info.plist" | grep -Fx true
+            /usr/libexec/PlistBuddy -c 'Print :LSSupportsOpeningDocumentsInPlace' "$INSTALLED/Info.plist" | grep -Fx true
+            CONTAINER="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
+            FILE="$CONTAINER/Documents/Poki-owner-backup-fixture.json"
+            xcrun simctl launch "$UDID" "$BUNDLE" -pokiUITestOwnerBackupPicker YES -AppleLanguages '(en)' -AppleLocale en_US
+            for attempt in $(seq 1 45); do
+              if [ -s "$FILE" ]; then break; fi
+              sleep 1
+            done
+            test -s "$FILE"
+            python3 - "$FILE" <<'PY'
+          import hashlib, json, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          data = path.read_bytes()
+          doc = json.loads(data)
+          assert isinstance(doc, dict), "Backup must be a JSON object"
+          assert b"Synthetic owner backup import marker" in data, "Missing synthetic memory"
+          assert b"poki-uitest-owner-picker" in data, "Missing synthetic session"
+          print("Validated synthetic backup:", path.name, len(data), "bytes")
+          print("SHA256:", hashlib.sha256(data).hexdigest())
+          print("Documents entries:", sorted(p.name for p in path.parent.iterdir()))
+          pathlib.Path("out/owner-backup-fixture-sha256.txt").write_text(hashlib.sha256(data).hexdigest() + "\n")
+          PY
+            xcrun simctl terminate "$UDID" "$BUNDLE"
+          } 2>&1 | tee out/owner-backup-fixture-preflight.log
       - name: Verify actual conversation search and Memory source taps
         if: matrix.ui_tests != ''
         shell: bash
@@ -332,6 +367,34 @@ jobs:
             fi
           done
           test "$failures" = 0
+      - name: Check whether the fixture survived the actual picker attempt
+        if: always() && matrix.pr == 'owner-backup-system-picker-808'
+        shell: bash
+        run: |
+          set -uo pipefail
+          {
+            APP="build/history-review/Build/Products/Debug-iphonesimulator/Poki.app"
+            if [ -f "$APP/Info.plist" ] && [ -n "${UDID:-}" ]; then
+              BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")"
+              CONTAINER="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null || true)"
+              if [ -n "$CONTAINER" ]; then
+                ls -la "$CONTAINER/Documents" || true
+                FILE="$CONTAINER/Documents/Poki-owner-backup-fixture.json"
+                if [ -s "$FILE" ]; then
+                  shasum -a 256 "$FILE"
+                  if [ -s out/owner-backup-fixture-sha256.txt ]; then
+                    if [ "$(shasum -a 256 "$FILE" | cut -d' ' -f1)" = "$(cat out/owner-backup-fixture-sha256.txt)" ]; then
+                      echo "Synthetic fixture unchanged after picker attempt"
+                    else
+                      echo "Synthetic fixture hash changed after picker attempt"
+                    fi
+                  fi
+                else
+                  echo "Synthetic fixture missing after picker attempt"
+                fi
+              fi
+            fi
+          } 2>&1 | tee out/owner-backup-fixture-postflight.log
       - name: Capture simulator diagnostics on any failure
         if: failure()
         shell: bash
