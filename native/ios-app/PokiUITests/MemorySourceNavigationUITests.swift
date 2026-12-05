@@ -256,7 +256,22 @@ final class MemorySourceNavigationUITests: XCTestCase {
             if search.waitForExistence(timeout: 8), search.isHittable {
                 screenshot(app, name: "Owner backup picker before file search")
                 search.tap()
+                // The recorded #53 picker displayed the first-use QuickPath
+                // tutorial over the keyboard. Dismiss only that tutorial.
+                let tutorial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Speed up your typing")).firstMatch
+                if tutorial.waitForExistence(timeout: 3) {
+                    let proceed = app.buttons["Continue"].firstMatch
+                    if !tapVisibleFrame(proceed) {
+                        _ = tapVisibleFrame(app.staticTexts["Continue"].firstMatch)
+                    }
+                }
                 search.typeText(fileName)
+                // Run #53 recorded the Recents search scope selected despite
+                // starting in On My iPhone. Search the actual local provider.
+                let localScope = app.buttons.matching(NSPredicate(format: "label == %@", "On My iPhone"))
+                    .allElementsBoundByIndex.first(where: { $0.frame.midY > 175 && $0.frame.midY < 240 })
+                if let localScope { _ = tapVisibleFrame(localScope) }
+                screenshot(app, name: "Owner backup picker local search scope")
                 // Run #49 reached the actual name-search suggestion, but had
                 // not committed it. Choose it before checking file results.
                 let suggestion = app.tables["DOCItemCollectionViewSearchSuggestionsTableViewIdentifier"]
@@ -270,6 +285,13 @@ final class MemorySourceNavigationUITests: XCTestCase {
                     } else {
                         search.typeText("\n")
                     }
+                }
+                // Selecting a filename token can reset the search scope. Reapply
+                // the actual local-scope control if its result is still absent.
+                if waitForCell(filePredicate, timeout: 3) == nil {
+                    let local = app.buttons.matching(NSPredicate(format: "label == %@", "On My iPhone"))
+                        .allElementsBoundByIndex.first(where: { $0.frame.midY > 175 && $0.frame.midY < 240 })
+                    if let local { _ = tapVisibleFrame(local) }
                 }
                 screenshot(app, name: "Owner backup picker after committing name search")
             }
