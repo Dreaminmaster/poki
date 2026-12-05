@@ -1,0 +1,30 @@
+name: Fork installer answer verification
+on:
+  push:
+    branches: [ci/installer-answer-20261205-review]
+    paths: [.github/workflows/fork-installer-answer.yml]
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a2a0d2ef0dd41c2c8fad3dc54cae2b5eece98dae
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify exact reviewed revision
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "a2a0d2ef0dd41c2c8fad3dc54cae2b5eece98dae"
+          git diff --check e76bb234fb63b1cc18f78b2376f5a66e5a7a562a HEAD
+          git diff --name-only e76bb234fb63b1cc18f78b2376f5a66e5a7a562a HEAD
+      - name: Install locked root dependencies
+        run: npm ci
+      - name: Run all installer fixture tests
+        run: node --test test/install-iphone.test.mjs
