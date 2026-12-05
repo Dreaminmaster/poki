@@ -183,8 +183,14 @@ final class MemorySourceNavigationUITests: XCTestCase {
             for root in (files.state == .runningForeground ? [app, files] : [app]) {
                 // Search overlays a second File View on the underlying folder.
                 // Examine both and require a visible matching cell.
-                for collection in root.collectionViews.matching(identifier: "File View").allElementsBoundByIndex {
-                    for cell in collection.cells.matching(predicate).allElementsBoundByIndex where cell.isHittable {
+                // Run #52 never reached the folder tap: the folder's
+                // virtual cell can be visible without being isHittable.
+                // Check the rendered icon/cell frame, then touch it explicitly.
+                for collection in root.collectionViews.matching(identifier: "File View").allElementsBoundByIndex.reversed() {
+                    for cell in collection.cells.matching(predicate).allElementsBoundByIndex {
+                        let frame = cell.frame
+                        guard !frame.isEmpty, app.frame.contains(frame),
+                              frame.midY > 170, frame.midY < app.frame.maxY - 70 else { continue }
                         return cell
                     }
                 }
@@ -274,7 +280,10 @@ final class MemorySourceNavigationUITests: XCTestCase {
             return
         }
         screenshot(app, name: "Owner backup file before selection")
-        file.tap()
+        guard tapVisibleFrame(file.images.firstMatch) || tapVisibleFrame(file) else {
+            XCTFail("The real backup file must have a visible touch target")
+            return
+        }
 
         let note = app.staticTexts["Synthetic owner backup import marker"]
         guard note.waitForExistence(timeout: 20) else {
