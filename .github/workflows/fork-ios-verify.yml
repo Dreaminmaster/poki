@@ -21,13 +21,13 @@ jobs:
         include:
           - pr: owner-backup-system-picker-808
             device: iPhone
-            ref: 6f915ac9bf10eeb13ced4f34b52744a63cbe5328
+            ref: 0b1ab7c333671c30906a19f31423523aa4432ee1
             tests: ''
             ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
             expected_baseline: false
           - pr: search-consistency-052-viewport
             device: iPhone
-            ref: cea18de46b1f57462844689cb956e6a6305a801e
+            ref: d1da638aebfc343e62ba6f836d71ad664eadd23a
             tests: 'ConversationSearchTests:18 SessionArchiveTests:19 ChatScrollTests/testExactSearchJumpReachesAnEarlierEntryBeforeAcknowledgement:1'
             ui_tests: 'testConversationSearchOpensNormalMessageAtExactHit testConversationSearchRevealsSelectedGreetingOnly testNarrowMemorySourceOpensActualTranscriptWithoutReplacingDraft'
             expected_baseline: false
