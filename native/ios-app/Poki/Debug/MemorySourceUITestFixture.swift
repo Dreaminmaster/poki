@@ -134,8 +134,19 @@ enum MemorySourceUITestFixture {
             let backup = RoutineStore(url: nil)
             _ = backup.remember("Synthetic owner backup import marker", by: RoutineStore.owner)
             backup.extrasProvider = { ["sessions": .array([encoded])] }
-            try backup.exportData(includeExtras: true).write(
-                to: folder.appendingPathComponent("Poki-owner-backup-fixture.json"), options: .atomic)
+            let file = folder.appendingPathComponent("Poki-owner-backup-fixture.json")
+            // The fresh simulator's CI preflight launches this same fixture
+            // before UI recording. Preserve its already validated file instead
+            // of replacing the inode while the Files provider indexes it.
+            if !FileManager.default.fileExists(atPath: file.path) {
+                try backup.exportData(includeExtras: true).write(to: file, options: .atomic)
+            }
+            let data = try Data(contentsOf: file)
+            let contents = String(decoding: data, as: UTF8.self)
+            precondition(contents.contains("Synthetic owner backup import marker") &&
+                         contents.contains("poki-uitest-owner-picker"),
+                         "Expected the synthetic owner backup, not an unrelated file")
+            print("Owner backup fixture verified: \(file.lastPathComponent) (\(data.count) bytes)")
         } catch {
             assertionFailure("Owner backup picker fixture failed: \(error)")
         }
