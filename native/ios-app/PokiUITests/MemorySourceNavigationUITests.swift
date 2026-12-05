@@ -238,63 +238,50 @@ final class MemorySourceNavigationUITests: XCTestCase {
                 }
             }
         }
-        if visibleCell(filePredicate) == nil, let folder = waitForCell(folderPredicate) {
-            screenshot(app, name: "Owner backup Poki folder")
-            // The previous run tapped the center of the large cell but the
-            // picker remained at its root. Tap the actual folder icon (the
-            // upper part of the observed icon-mode cell) rather than whitespace.
-            let image = folder.images.firstMatch
-            if !tapVisibleFrame(image) {
-                folder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23)).tap()
+        if visibleCell(filePredicate) == nil {
+            guard waitForCell(folderPredicate) != nil else {
+                screenshot(app, name: "Local Poki container unavailable")
+                XCTFail("The local Files provider must expose the Poki container: \(app.debugDescription)")
+                return
             }
-        }
-        // Use the system's own search as a second navigation route if the
-        // container has not opened. Search is scoped to the actual picker,
-        // never the Poki Memory panel or an injected file URL.
-        if waitForCell(filePredicate, timeout: 5) == nil {
-            let search = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].searchFields.firstMatch
-            if search.waitForExistence(timeout: 8), search.isHittable {
-                screenshot(app, name: "Owner backup picker before file search")
-                search.tap()
-                // The recorded #53 picker displayed the first-use QuickPath
-                // tutorial over the keyboard. Dismiss only that tutorial.
-                let tutorial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Speed up your typing")).firstMatch
-                if tutorial.waitForExistence(timeout: 3) {
-                    let proceed = app.buttons["Continue"].firstMatch
-                    if !tapVisibleFrame(proceed) {
-                        _ = tapVisibleFrame(app.staticTexts["Continue"].firstMatch)
-                    }
-                }
-                search.typeText(fileName)
-                // Run #53 recorded the Recents search scope selected despite
-                // starting in On My iPhone. Search the actual local provider.
-                let localScope = app.buttons.matching(NSPredicate(format: "label == %@", "On My iPhone"))
-                    .allElementsBoundByIndex.first(where: { $0.frame.midY > 175 && $0.frame.midY < 240 })
-                if let localScope { _ = tapVisibleFrame(localScope) }
-                screenshot(app, name: "Owner backup picker local search scope")
-                // Run #49 reached the actual name-search suggestion, but had
-                // not committed it. Choose it before checking file results.
-                let suggestion = app.tables["DOCItemCollectionViewSearchSuggestionsTableViewIdentifier"]
-                    .cells.containing(.staticText, identifier: "Name Contains “" + fileName + "”").firstMatch
-                if suggestion.waitForExistence(timeout: 10), tapVisibleFrame(suggestion) {
-                    // The visible name suggestion was selected by a real touch.
+            screenshot(app, name: "Owner backup Poki folder before changing view")
+            // #54 repeatedly showed the Poki container (2 items), but icon
+            // touches did not navigate and search did not index its contents.
+            // Switch the native picker to List, where the entire row is a
+            // navigation target. Do not search again or inject an import URL.
+            let nav = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+            let moreOptions = nav.buttons["TopOverflowBarButtonItem"].firstMatch
+            if tapVisibleFrame(moreOptions) {
+                let listButton = app.buttons["List"].firstMatch
+                let listText = app.staticTexts["List"].firstMatch
+                if listButton.waitForExistence(timeout: 5) || listText.exists {
+                    _ = tapVisibleFrame(listText) || tapVisibleFrame(listButton)
+                    screenshot(app, name: "Owner backup native picker list view")
                 } else {
-                    let nameSuggestion = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Name Contains", fileName)).firstMatch
-                    if tapVisibleFrame(nameSuggestion) {
-                        // The visible name suggestion was selected by a real touch.
-                    } else {
-                        search.typeText("\n")
-                    }
+                    // Dismiss only the native overflow menu before proceeding.
+                    _ = tapVisibleFrame(moreOptions)
                 }
-                // Selecting a filename token can reset the search scope. Reapply
-                // the actual local-scope control if its result is still absent.
-                if waitForCell(filePredicate, timeout: 3) == nil {
-                    let local = app.buttons.matching(NSPredicate(format: "label == %@", "On My iPhone"))
-                        .allElementsBoundByIndex.first(where: { $0.frame.midY > 175 && $0.frame.midY < 240 })
-                    if let local { _ = tapVisibleFrame(local) }
-                }
-                screenshot(app, name: "Owner backup picker after committing name search")
             }
+            guard let folder = waitForCell(folderPredicate, timeout: 8) else {
+                XCTFail("The local Poki folder disappeared when changing view: \(app.debugDescription)")
+                return
+            }
+            // Tap the actual text inside the refreshed row, not the virtual
+            // folder icon or a coordinate inferred from an old screenshot.
+            let name = folder.staticTexts["Poki"].firstMatch
+            if !tapVisibleFrame(name) {
+                guard tapVisibleFrame(folder) else {
+                    XCTFail("The Poki container must have a visible row")
+                    return
+                }
+            }
+            let title = nav.staticTexts["Poki"].firstMatch
+            guard title.waitForExistence(timeout: 12) || visibleCell(filePredicate) != nil else {
+                screenshot(app, name: "Owner backup local folder did not open")
+                XCTFail("The file exists in the independently checked app container, but the native folder did not open: \(app.debugDescription)")
+                return
+            }
+            screenshot(app, name: "Owner backup inside local Poki folder")
         }
         guard let file = waitForCell(filePredicate, timeout: 20) else {
             screenshot(app, name: "Owner backup file not found in picker")
@@ -302,7 +289,8 @@ final class MemorySourceNavigationUITests: XCTestCase {
             return
         }
         screenshot(app, name: "Owner backup file before selection")
-        guard tapVisibleFrame(file.images.firstMatch) || tapVisibleFrame(file) else {
+        let fileLabel = file.staticTexts.matching(filePredicate).firstMatch
+        guard tapVisibleFrame(fileLabel) || tapVisibleFrame(file) else {
             XCTFail("The real backup file must have a visible touch target")
             return
         }
