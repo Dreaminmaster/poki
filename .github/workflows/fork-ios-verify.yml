@@ -21,15 +21,9 @@ jobs:
         include:
           - pr: owner-backup-system-picker-808
             device: iPhone
-            ref: 0b1ab7c333671c30906a19f31423523aa4432ee1
+            ref: f87c7a18f7d1f4e827c2be42bd7b75e3ad0b473e
             tests: ''
             ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
-            expected_baseline: false
-          - pr: search-consistency-052-viewport
-            device: iPhone
-            ref: d1da638aebfc343e62ba6f836d71ad664eadd23a
-            tests: 'ConversationSearchTests:18 SessionArchiveTests:19 ChatScrollTests/testExactSearchJumpReachesAnEarlierEntryBeforeAcknowledgement:1'
-            ui_tests: 'testConversationSearchOpensNormalMessageAtExactHit testConversationSearchRevealsSelectedGreetingOnly testNarrowMemorySourceOpensActualTranscriptWithoutReplacingDraft'
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
     runs-on: xcode-27
