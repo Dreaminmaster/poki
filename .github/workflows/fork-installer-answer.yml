@@ -7,12 +7,21 @@ permissions:
   contents: read
 jobs:
   installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: upstream
+            ref: e76bb234fb63b1cc18f78b2376f5a66e5a7a562a
+          - kind: candidate
+            ref: a2a0d2ef0dd41c2c8fad3dc54cae2b5eece98dae
+    name: Installer ${{ matrix.kind }}
     runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a2a0d2ef0dd41c2c8fad3dc54cae2b5eece98dae
+          ref: ${{ matrix.ref }}
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -21,10 +30,13 @@ jobs:
       - name: Verify exact reviewed revision
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "a2a0d2ef0dd41c2c8fad3dc54cae2b5eece98dae"
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}"
           git diff --check e76bb234fb63b1cc18f78b2376f5a66e5a7a562a HEAD
           git diff --name-only e76bb234fb63b1cc18f78b2376f5a66e5a7a562a HEAD
       - name: Install locked root dependencies
         run: npm ci
+      - name: Compare previously failing open-Poki test
+        run: node --test --test-name-pattern='Poki says by itself that it is open' test/install-iphone.test.mjs
       - name: Run all installer fixture tests
+        if: always() && matrix.kind == 'candidate'
         run: node --test test/install-iphone.test.mjs
