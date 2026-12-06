@@ -235,11 +235,21 @@ final class MemorySourceNavigationUITests: XCTestCase {
         }
         back.tap()
         let archive = app.descendants(matching: .any)["details.searchConversations"]
-        guard archive.waitForExistence(timeout: 15) else {
-            XCTFail("Settings must expose archived conversations")
+        // Run #58 recorded a successful import and a return to Settings,
+        // but the archive row was below the initial viewport. SwiftUI List
+        // virtualizes its off-screen rows; scroll before requiring existence.
+        screenshot(app, name: "Settings after successful owner import")
+        for _ in 0..<8 {
+            if archive.exists && archive.isHittable { break }
+            let list = app.collectionViews.firstMatch
+            if list.exists && list.isHittable { list.swipeUp() } else { app.swipeUp() }
+        }
+        guard archive.waitForExistence(timeout: 10), archive.isHittable else {
+            screenshot(app, name: "Archive row unavailable after Settings scrolling")
+            XCTFail("Settings must expose archived conversations after scrolling: \(app.debugDescription)")
             return
         }
-        for _ in 0..<6 where !archive.isHittable { app.swipeUp() }
+        screenshot(app, name: "Owner opens Archived Conversations")
         archive.tap()
         let search = app.searchFields.firstMatch
         if !search.waitForExistence(timeout: 3) {
