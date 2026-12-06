@@ -202,21 +202,37 @@ final class OwnerBackupRecordingModelProtocol: URLProtocol {
     }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        // Match FakeCompletions.text in the passing hosted ChatHarness test:
+        // a complete Chat Completions event including created/model metadata
+        // and a terminal finish_reason, followed by the SSE terminator.
+        // Run #62 reached this model route but the previous partial fixture
+        // stream ended without a finish_reason recognized by the client.
+        let chunk: [String: Any] = [
+            "id": "chatcmpl-owner-backup-fixture",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": "owner-backup-recording-fixture",
+            "choices": [["index": 0,
+                         "delta": ["role": "assistant", "content": "Synthetic manual continuation received."],
+                         "finish_reason": "stop"]]
+        ]
         guard let url = request.url,
-              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                  headerFields: ["Content-Type": "text/event-stream", "Cache-Control": "no-cache"]) else {
+              request.httpMethod == "POST",
+              url.path.hasSuffix("/chat/completions"),
+              let json = try? JSONSerialization.data(withJSONObject: chunk) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        let payload = Data(("data: " + String(decoding: json, as: UTF8.self) + "\n\ndata: [DONE]\n\n").utf8)
+        guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                  headerFields: ["Content-Type": "text/event-stream", "Cache-Control": "no-cache",
+                                 "Content-Length": String(payload.count)]) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
+        print("Owner backup synthetic model request: POST /chat/completions; terminal SSE fixture")
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        let chunks = [
-            #"{"id":"owner-backup-fixture","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"Synthetic manual continuation received."},"finish_reason":null}]}"#,
-            #"{"id":"owner-backup-fixture","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#,
-            "[DONE]"
-        ]
-        for chunk in chunks {
-            client?.urlProtocol(self, didLoad: Data(("data: " + chunk + "\n\n").utf8))
-        }
+        client?.urlProtocol(self, didLoad: payload)
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
