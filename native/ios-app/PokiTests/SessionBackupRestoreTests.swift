@@ -104,6 +104,56 @@ final class SessionBackupRestoreTests: XCTestCase {
         XCTAssertFalse(result.contains("saved sessions"))
     }
 
+    func testNewerBackupCannotReplaceAnActiveLocalConversation() throws {
+        let store = SessionStore(folder: folder, defaults: defaults)
+        defer { store.flush() }
+        // Voice save is a production path that creates a genuinely live row
+        // without starting a microphone, network connection or model.
+        let id = "active-local-conversation"
+        store.save(voice: id, started: Date(),
+                   lines: [VoiceLine(role: .you, text: "Local synthetic conversation")], live: true)
+        let active = try XCTUnwrap(store.session(id))
+        XCTAssertTrue(active.live)
+        var incoming = session(live: false)
+        incoming.id = id
+        incoming.updated = active.updated.addingTimeInterval(60)
+        let data = try backup(incoming)
+        try store.restore(data)
+        XCTAssertEqual(store.session(id), active, "A newer imported copy must not replace a live local conversation")
+        let encoded = try JSON.parse(String(decoding: data, as: UTF8.self))
+        _ = try store.restoreBackupSessions(["sessions": .array([encoded])])
+        XCTAssertEqual(store.session(id), active, "The owner import must preserve the same live row")
+    }
+
+    func testInvalidOwnerExtrasLeaveBothMemoryAndSessionsUnchanged() async throws {
+        let store = SessionStore(folder: folder, defaults: defaults)
+        defer { store.flush() }
+        let target = RoutineStore(url: nil)
+        _ = target.remember("Existing synthetic memory", by: "owner")
+        let originalNotes = target.notes
+        let original = session(live: false)
+        try store.restore(backup(original))
+        let originalSessions = store.sessions
+        let source = RoutineStore(url: nil)
+        _ = source.remember("Incoming synthetic memory must not be merged", by: "owner")
+        var valid = session(live: true)
+        valid.id = "valid-incoming"
+        let encoded = try JSON.parse(String(decoding: backup(valid), as: UTF8.self))
+        // A scalar is not a SavedSession. Place it after a valid record to
+        // prove decoding rejects the whole batch before either store changes.
+        source.extrasProvider = { ["sessions": .array([encoded, .string("invalid session")])] }
+        let file = folder.appendingPathComponent("malformed-owner-backup.json")
+        try source.exportData(includeExtras: true).write(to: file)
+        let library = MemoryLibrary(store: target, sessionStore: store)
+        await library.importFile(file)
+        XCTAssertTrue(library.message?.contains("could not be imported") == true)
+        XCTAssertEqual(target.notes, originalNotes)
+        XCTAssertEqual(store.sessions, originalSessions)
+        store.flush()
+        let reopened = SessionStore(folder: folder, defaults: defaults)
+        XCTAssertEqual(reopened.sessions, originalSessions)
+    }
+
     func testCompletedLocalCopyWinsOverOlderLiveBackup() throws {
         let store = SessionStore(folder: folder, defaults: defaults)
         defer { store.flush() }
