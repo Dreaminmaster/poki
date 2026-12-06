@@ -1,0 +1,215 @@
+name: Fork minimal Files runtime control
+on:
+  push:
+    branches: [ci/files-runtime-control-20261206]
+    paths: [.github/workflows/fork-files-runtime-control.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build minimal independent document picker
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out probe/App probe/UITests
+          XCODE="$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+          xcrun simctl list -j > out/inventory.json
+          cat > probe/project.yml <<'YML'
+          name: PickerProbe
+          options:
+            deploymentTarget:
+              iOS: "18.0"
+          targets:
+            PickerProbe:
+              type: application
+              platform: iOS
+              sources: [App]
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: org.poki.test.pickerprobe
+                  SWIFT_VERSION: "5.0"
+              info:
+                path: App/Info.plist
+                properties:
+                  CFBundleDisplayName: PickerProbe
+                  UILaunchScreen: {}
+                  UIFileSharingEnabled: true
+                  LSSupportsOpeningDocumentsInPlace: true
+            PickerProbeUITests:
+              type: bundle.ui-testing
+              platform: iOS
+              sources: [UITests]
+              dependencies:
+                - target: PickerProbe
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: org.poki.test.pickerprobe.ui
+                  GENERATE_INFOPLIST_FILE: YES
+                  SWIFT_VERSION: "5.0"
+          schemes:
+            PickerProbe:
+              build:
+                targets:
+                  PickerProbe: all
+                  PickerProbeUITests: [test]
+              test:
+                targets: [PickerProbeUITests]
+          YML
+          cat > probe/App/PickerProbe.swift <<'SWIFT'
+          import SwiftUI
+          import UniformTypeIdentifiers
+
+          @main struct PickerProbe: App {
+              @State private var selecting = false
+              @State private var status = "Fixture not prepared"
+              var body: some Scene {
+                  WindowGroup {
+                      VStack {
+                          Text(status).accessibilityIdentifier("status")
+                          Button("Import JSON") { selecting = true }
+                      }
+                      .onAppear {
+                          do {
+                              let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                              let file = folder.appendingPathComponent("SyntheticPickerControl.json")
+                              if !FileManager.default.fileExists(atPath: file.path) {
+                                  try Data("{\"probe\":\"synthetic-only\"}".utf8).write(to: file)
+                              }
+                              status = "Fixture ready"
+                          } catch { status = "Fixture error: " + String(describing: error) }
+                      }
+                      .fileImporter(isPresented: $selecting, allowedContentTypes: [.json]) { result in
+                          do {
+                              let url = try result.get()
+                              let scoped = url.startAccessingSecurityScopedResource()
+                              defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                              let data = try Data(contentsOf: url)
+                              status = data == Data("{\"probe\":\"synthetic-only\"}".utf8) ? "Imported exact fixture" : "Wrong fixture"
+                          } catch { status = "Import error: " + String(describing: error) }
+                      }
+                  }
+              }
+          }
+          SWIFT
+          cat > probe/UITests/PickerProbeTests.swift <<'SWIFT'
+          import XCTest
+
+          final class PickerProbeTests: XCTestCase {
+              func testSystemPickerReadsLocalJSON() {
+                  let app = XCUIApplication()
+                  app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+                  app.launch()
+                  XCTAssertTrue(app.staticTexts["Fixture ready"].waitForExistence(timeout: 15))
+                  app.buttons["Import JSON"].tap()
+                  let browse = app.tabBars.buttons["Browse"]
+                  XCTAssertTrue(browse.waitForExistence(timeout: 20))
+                  if browse.isHittable { browse.tap() }
+                  let folderPredicate = NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@", "PickerProbe, Container", "PickerProbe, ")
+                  let filePredicate = NSPredicate(format: "identifier BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@", "SyntheticPickerControl", "SyntheticPickerControl")
+                  func cell(_ predicate: NSPredicate) -> XCUIElement {
+                      app.collectionViews.matching(identifier: "File View").cells.matching(predicate).firstMatch
+                  }
+                  func touch(_ element: XCUIElement) {
+                      let frame = element.frame
+                      guard element.exists, !frame.isEmpty, app.frame.contains(frame) else {
+                          XCTFail("Missing visible target: " + element.debugDescription)
+                          return
+                      }
+                      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX - app.frame.minX, dy: frame.midY - app.frame.minY)).tap()
+                  }
+                  if !cell(folderPredicate).exists && !cell(filePredicate).exists {
+                      let location = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "On My iPhone")).firstMatch
+                      if location.waitForExistence(timeout: 8) { touch(location) }
+                      else if app.buttons["On My iPhone"].exists { touch(app.buttons["On My iPhone"]) }
+                  }
+                  if !cell(filePredicate).exists {
+                      let folder = cell(folderPredicate)
+                      guard folder.waitForExistence(timeout: 15) else { XCTFail("Local app container not visible: " + app.debugDescription); return }
+                      touch(folder)
+                  }
+                  let file = cell(filePredicate)
+                  if !file.waitForExistence(timeout: 15) {
+                      if app.staticTexts["Content Unavailable"].exists {
+                          XCTFail("SYSTEM FILE PROVIDER CONTENT UNAVAILABLE: " + app.debugDescription)
+                      } else {
+                          XCTFail("Local fixture not visible after folder navigation: " + app.debugDescription)
+                      }
+                      return
+                  }
+                  touch(file)
+                  XCTAssertTrue(app.staticTexts["Imported exact fixture"].waitForExistence(timeout: 15), app.debugDescription)
+              }
+          }
+          SWIFT
+          (cd probe && xcodegen generate)
+          xcodebuild build-for-testing -project probe/PickerProbe.xcodeproj -scheme PickerProbe \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/picker-probe \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            2>&1 | tee out/build.log
+      - name: Compare the same small app on iOS 27.0 and 27.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          TIMEOUT="$(command -v timeout || command -v gtimeout)"
+          failures=0
+          for version in 27-0 27-2; do
+            runtime="com.apple.CoreSimulator.SimRuntime.iOS-$version"
+            type="com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro"
+            UDID="$(xcrun simctl create "PickerProbe-$version" "$type" "$runtime")"
+            echo "$UDID" >> out/devices.txt
+            xcrun simctl boot "$UDID"
+            "$TIMEOUT" 180 xcrun simctl bootstatus "$UDID" -b
+            APP=build/picker-probe/Build/Products/Debug-iphonesimulator/PickerProbe.app
+            xcrun simctl install "$UDID" "$APP"
+            xcrun simctl launch "$UDID" org.poki.test.pickerprobe -AppleLanguages '(en)' -AppleLocale en_US
+            CONTAINER="$(xcrun simctl get_app_container "$UDID" org.poki.test.pickerprobe data)"
+            FILE="$CONTAINER/Documents/SyntheticPickerControl.json"
+            for attempt in $(seq 1 20); do
+              [ -s "$FILE" ] && break
+              sleep 1
+            done
+            test -s "$FILE"
+            shasum -a 256 "$FILE" | tee "out/$version-fixture-before.txt"
+            xcrun simctl terminate "$UDID" org.poki.test.pickerprobe
+            set +e
+            "$TIMEOUT" 480 xcodebuild test-without-building -project probe/PickerProbe.xcodeproj -scheme PickerProbe \
+              -destination "id=$UDID" -derivedDataPath build/picker-probe -parallel-testing-enabled NO \
+              -only-testing:PickerProbeUITests/PickerProbeTests/testSystemPickerReadsLocalJSON \
+              -resultBundlePath "out/$version.xcresult" \
+              CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+              2>&1 | tee "out/$version-test.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            echo "$version test status=$status" | tee -a out/comparison.txt
+            if [ "$status" -ne 0 ]; then failures=$((failures + 1)); fi
+            if [ -f "$FILE" ]; then shasum -a 256 "$FILE" > "out/$version-fixture-after.txt"; fi
+            xcrun simctl io "$UDID" screenshot "out/$version-screen.png" || true
+            "$TIMEOUT" 90 xcrun simctl spawn "$UDID" log show --last 10m --style compact \
+              --predicate 'subsystem CONTAINS[c] "fileprovider" OR subsystem CONTAINS[c] "documentmanager" OR process CONTAINS[c] "fileprovider"' \
+              > "out/$version-provider.log" 2>&1 || true
+            xcrun simctl shutdown "$UDID" || true
+            xcrun simctl delete "$UDID" || true
+          done
+          test "$failures" -eq 0
+      - name: Clean up temporary simulators
+        if: always()
+        shell: bash
+        run: |
+          if [ -f out/devices.txt ]; then
+            while read -r id; do xcrun simctl shutdown "$id" || true; xcrun simctl delete "$id" || true; done < out/devices.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-files-runtime-control
+          path: out/
+          if-no-files-found: warn
