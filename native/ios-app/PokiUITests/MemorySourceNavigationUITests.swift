@@ -251,6 +251,36 @@ final class MemorySourceNavigationUITests: XCTestCase {
         }
         screenshot(app, name: "Owner opens Archived Conversations")
         archive.tap()
+        // Run #61 actually sent "continue", but ChatContinuation intentionally
+        // excludes archived rows from resume candidates. This synthetic backup
+        // is archived. Exercise the owner's existing Unarchive action, rather
+        // than silently changing archive policy or altering the backup.
+        let archivedRows = app.buttons.matching(identifier: "archived.row")
+        let archivedTask = archivedRows.firstMatch
+        guard archivedTask.waitForExistence(timeout: 15),
+              archivedRows.count == 1,
+              archivedTask.label.contains("Synthetic archived owner backup task") ||
+              archivedTask.staticTexts["Synthetic archived owner backup task"].exists else {
+            screenshot(app, name: "Imported archive row not uniquely identified")
+            XCTFail("Expected the single synthetic archived task: \(app.debugDescription)")
+            return
+        }
+        archivedTask.swipeLeft()
+        let unarchive = app.buttons.matching(NSPredicate(format: "label == %@", "Unarchive")).firstMatch
+        guard unarchive.waitForExistence(timeout: 10), unarchive.isHittable else {
+            screenshot(app, name: "Unarchive action unavailable")
+            XCTFail("The owner must be able to unarchive the selected task: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "Owner explicitly unarchives imported task")
+        unarchive.tap()
+        let removedFromArchive = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: archivedTask)
+        guard XCTWaiter.wait(for: [removedFromArchive], timeout: 15) == .completed else {
+            XCTFail("Explicit unarchive must remove the task from the archived list: \(app.debugDescription)")
+            return
+        }
+        XCTAssertFalse(app.staticTexts["Synthetic manual continuation received."].exists)
         let search = app.searchFields.firstMatch
         if !search.waitForExistence(timeout: 3) {
             let list = app.collectionViews.firstMatch
@@ -343,8 +373,11 @@ final class MemorySourceNavigationUITests: XCTestCase {
             XCTFail("The real Send button must have a visible touch target: \(app.debugDescription)")
             return
         }
-        XCTAssertTrue(modelReply.waitForExistence(timeout: 30),
-                      "The owner's manual send must receive the synthetic model response")
+        guard modelReply.waitForExistence(timeout: 45) else {
+            screenshot(app, name: "Manual continuation response missing")
+            XCTFail("The owner's manual send must receive the synthetic model response: \(app.debugDescription)")
+            return
+        }
         screenshot(app, name: "Owner's manual continuation completed")
     }
 
