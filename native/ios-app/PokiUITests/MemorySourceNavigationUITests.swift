@@ -170,57 +170,49 @@ final class MemorySourceNavigationUITests: XCTestCase {
             return
         }
 
-        // #56 proved the app-container file exists but expanding that
-        // provider returned Content Unavailable. CI now places a byte-identical
-        // copy in the simulator's separate Files local storage root. The owner
-        // must still select it through the real importer; no callback or URL
-        // is injected by the test.
-        let fileName = "Poki-owner-backup-external-fixture"
+        // The independent PickerProbe control imported a real JSON on
+        // iOS 27.0; the identical test failed on 27.2. Reuse its successful
+        // native grid-cell navigation, without search or list-mode changes.
+        let fileName = "Poki-owner-backup-fixture"
         let filePredicate = NSPredicate(format: "identifier BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@",
                                        fileName, fileName)
-        let nav = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-        let picker = app.descendants(matching: .any)["Browse View (Picker)"]
+        let folderPredicate = NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@",
+                                          "Poki, Container", "Poki, ")
+        func cell(_ predicate: NSPredicate) -> XCUIElement {
+            app.collectionViews.matching(identifier: "File View").cells.matching(predicate).firstMatch
+        }
         let browse = app.tabBars.buttons["Browse"]
-        guard browse.waitForExistence(timeout: 20) || picker.exists else {
-            XCTFail("Import Memory must present the system document picker")
+        guard browse.waitForExistence(timeout: 20) else {
+            XCTFail("Import Memory must present the real system picker: \(app.debugDescription)")
             return
         }
         screenshot(app, name: "Owner backup system document picker")
-        func visibleFile() -> XCUIElement? {
-            for collection in app.collectionViews.matching(identifier: "File View").allElementsBoundByIndex.reversed() {
-                for cell in collection.cells.matching(filePredicate).allElementsBoundByIndex {
-                    let frame = cell.frame
-                    if !frame.isEmpty, app.frame.contains(frame),
-                       frame.midY > 170, frame.midY < app.frame.maxY - 70 { return cell }
-                }
-            }
-            return nil
-        }
-        if visibleFile() == nil, !nav.staticTexts["On My iPhone"].exists {
-            _ = tapVisibleFrame(browse)
-            if !nav.staticTexts["On My iPhone"].exists {
-                let location = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "On My iPhone")).firstMatch
-                if !location.waitForExistence(timeout: 5) || !tapVisibleFrame(location) {
-                    _ = tapVisibleFrame(app.buttons["On My iPhone"].firstMatch)
-                }
+        if browse.isHittable { browse.tap() }
+        if !cell(folderPredicate).exists && !cell(filePredicate).exists {
+            let location = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "On My iPhone")).firstMatch
+            if location.waitForExistence(timeout: 8) {
+                _ = tapVisibleFrame(location)
+            } else if app.buttons["On My iPhone"].exists {
+                _ = tapVisibleFrame(app.buttons["On My iPhone"])
             }
         }
-        let deadline = Date().addingTimeInterval(25)
-        var file = visibleFile()
-        while file == nil && Date() < deadline {
-            if app.staticTexts["Content Unavailable"].exists { break }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            file = visibleFile()
+        if !cell(filePredicate).exists {
+            let folder = cell(folderPredicate)
+            guard folder.waitForExistence(timeout: 15), tapVisibleFrame(folder) else {
+                screenshot(app, name: "Owner backup local container unavailable")
+                XCTFail("The real local Poki folder must be visible: \(app.debugDescription)")
+                return
+            }
         }
-        guard let file else {
-            screenshot(app, name: "External local Files fixture unavailable")
-            XCTFail("The real picker must expose the independently seeded Files root JSON: \(app.debugDescription)")
+        let file = cell(filePredicate)
+        guard file.waitForExistence(timeout: 20) else {
+            screenshot(app, name: "Owner backup file unavailable after folder navigation")
+            XCTFail("The verified JSON must be visible in the system picker: \(app.debugDescription)")
             return
         }
-        screenshot(app, name: "Owner backup external file before selection")
-        let fileLabel = file.staticTexts.matching(filePredicate).firstMatch
-        guard tapVisibleFrame(fileLabel) || tapVisibleFrame(file) else {
-            XCTFail("The real external backup file must have a visible touch target")
+        screenshot(app, name: "Owner backup real JSON before selection")
+        guard tapVisibleFrame(file) else {
+            XCTFail("The actual file must have a visible touch target")
             return
         }
 
