@@ -283,16 +283,36 @@ final class MemorySourceNavigationUITests: XCTestCase {
         let modelReply = app.staticTexts["Synthetic manual continuation received."]
         XCTAssertFalse(modelReply.exists, "Importing or opening the task must not produce a model reply")
         let composer = app.textViews["capsule.field"]
-        guard composer.waitForExistence(timeout: 15), composer.isHittable else {
-            XCTFail("The owner must be able to continue the restored task in the real composer")
+        // Run #59 reached the real interrupted transcript and found this
+        // UITextView, but XCTest's hit-point query rejected it. The video
+        // shows the empty Message Poki field on screen. Touch its current
+        // visible frame, as for the successful system picker. Do not inject
+        // a draft or call the model; prove that the owner's typed text landed.
+        guard composer.waitForExistence(timeout: 15), tapVisibleFrame(composer) else {
+            screenshot(app, name: "Restored composer before typing")
+            XCTFail("The restored composer must have a visible touch target: \(app.debugDescription)")
             return
         }
-        composer.tap()
-        composer.typeText("continue")
+        app.typeText("continue")
+        let typed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value CONTAINS %@", "continue"), object: composer)
+        guard XCTWaiter.wait(for: [typed], timeout: 10) == .completed else {
+            screenshot(app, name: "Restored composer did not receive typed text")
+            XCTFail("The actual editor must contain the typed continuation: \(app.debugDescription)")
+            return
+        }
         let send = app.buttons["composer.main"]
-        XCTAssertEqual(send.label, "Send")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Send"), object: send)
+        guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
+            screenshot(app, name: "Manual continuation send not ready")
+            XCTFail("Typing must expose the real Send control: \(app.debugDescription)")
+            return
+        }
         screenshot(app, name: "Owner chooses to continue the interrupted task")
-        send.tap()
+        guard tapVisibleFrame(send) else {
+            XCTFail("The real Send button must have a visible touch target: \(app.debugDescription)")
+            return
+        }
         XCTAssertTrue(modelReply.waitForExistence(timeout: 30),
                       "The owner's manual send must receive the synthetic model response")
         screenshot(app, name: "Owner's manual continuation completed")
