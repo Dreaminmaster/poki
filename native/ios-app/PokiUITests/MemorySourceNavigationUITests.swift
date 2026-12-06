@@ -148,4 +148,95 @@ final class MemorySourceNavigationUITests: XCTestCase {
         openSource(app)
         verifyDraftAfterClosing(app, expectRunning: false)
     }
+    /// Characterization of the current bug, not a passing fix regression:
+    /// require the actual unrelated transcript and synthetic reply after Send.
+    func testArchivedContinuation918ReproducesWrongTask() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-pokiUITestArchivedContinuation918", "YES",
+                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        func touch(_ element: XCUIElement) -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame, bounds = app.frame
+            guard !frame.isEmpty, bounds.contains(frame) else { return false }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX - bounds.minX, dy: frame.midY - bounds.minY)).tap()
+            return true
+        }
+        let archive = app.descendants(matching: .any)["details.searchConversations"]
+        for _ in 0..<8 {
+            if archive.exists && archive.isHittable { break }
+            let list = app.collectionViews.firstMatch
+            if list.exists && list.isHittable { list.swipeUp() } else { app.swipeUp() }
+        }
+        guard archive.waitForExistence(timeout: 15), archive.isHittable else {
+            XCTFail("Archive navigation unavailable: \(app.debugDescription)")
+            return
+        }
+        archive.tap()
+        let row = app.buttons.matching(identifier: "archived.row").firstMatch
+        guard row.waitForExistence(timeout: 15),
+              row.label.contains("Synthetic task A WiFi") || row.staticTexts["Synthetic task A WiFi"].exists else {
+            XCTFail("Expected the synthetic archived A row: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "918 owner explicitly opens archived A")
+        row.tap()
+        let a = app.staticTexts["Synthetic receipt A only"].firstMatch
+        let b = app.staticTexts["Synthetic receipt B only"].firstMatch
+        let reply = app.staticTexts["Synthetic routing probe reply."].firstMatch
+        guard a.waitForExistence(timeout: 15), !b.exists, !reply.exists else {
+            XCTFail("Must start in A, not B, with no model reply: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "918 selected conversation A before send")
+        let composer = app.textViews["capsule.field"]
+        guard composer.waitForExistence(timeout: 15), touch(composer),
+              app.keyboards.firstMatch.waitForExistence(timeout: 15) else {
+            XCTFail("Real editor keyboard unavailable: \(app.debugDescription)")
+            return
+        }
+        func editorText() -> String {
+            let value = composer.value as? String ?? ""
+            return value == "Message Poki" ? "" : value
+        }
+        guard editorText().isEmpty else {
+            XCTFail("Unexpected existing draft")
+            return
+        }
+        var prefix = ""
+        for character in "continue" {
+            let next = prefix + String(character)
+            for _ in 0..<2 {
+                guard editorText() == prefix else { break }
+                app.typeText(String(character))
+                let accepted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", next), object: composer)
+                if XCTWaiter.wait(for: [accepted], timeout: 3) == .completed { break }
+            }
+            guard editorText() == next else {
+                XCTFail("Keyboard input mismatch: \(app.debugDescription)")
+                return
+            }
+            prefix = next
+        }
+        let send = app.buttons["composer.main"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Send"), object: send)
+        guard editorText() == "continue", XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
+            XCTFail("Exact continuation not ready")
+            return
+        }
+        screenshot(app, name: "918 owner requests continue while viewing A")
+        guard touch(send) else {
+            XCTFail("Actual Send button unavailable")
+            return
+        }
+        guard b.waitForExistence(timeout: 45), reply.waitForExistence(timeout: 45), !a.exists else {
+            screenshot(app, name: "918 observed continuation outcome")
+            XCTFail("Did not reproduce the reported redirect to B: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "918 reproduced wrong conversation B and synthetic model reply")
+    }
+
 }
