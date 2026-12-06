@@ -21,7 +21,7 @@ jobs:
         include:
           - pr: owner-backup-system-picker-808
             device: iPhone
-            ref: 41461117507cc962a1506dd532fab865a6ddf7ea
+            ref: 1a16d926e6598f378cbf4b63bfcae47b5dc5e8ea
             tests: ''
             ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
             expected_baseline: false
@@ -310,6 +310,27 @@ jobs:
           pathlib.Path("out/owner-backup-fixture-sha256.txt").write_text(hashlib.sha256(data).hexdigest() + "\n")
           PY
             xcrun simctl terminate "$UDID" "$BUNDLE"
+            # The app's own provider returned Content Unavailable in run #56.
+            # Seed only a synthetic copy into the separate, already existing
+            # Files local-storage root of this disposable simulator. Never
+            # modify file-provider metadata or inject a URL into Poki.
+            xcrun simctl launch "$UDID" com.apple.DocumentsApp
+            GROUP=""
+            for attempt in $(seq 1 20); do
+              GROUP="$(xcrun simctl get_app_container "$UDID" com.apple.DocumentsApp group.com.apple.FileProvider.LocalStorage 2>/dev/null || true)"
+              if [ -n "$GROUP" ] && [ -d "$GROUP/File Provider Storage" ]; then break; fi
+              sleep 1
+            done
+            test -n "$GROUP"
+            ROOT="$GROUP/File Provider Storage"
+            test -d "$ROOT"
+            EXTERNAL="$ROOT/Poki-owner-backup-external-fixture.json"
+            test ! -e "$EXTERNAL"
+            cp "$FILE" "$EXTERNAL"
+            cmp "$FILE" "$EXTERNAL"
+            shasum -a 256 "$EXTERNAL"
+            echo "Seeded byte-identical external fixture in the existing simulator Files root"
+            xcrun simctl terminate "$UDID" com.apple.DocumentsApp
           } 2>&1 | tee out/owner-backup-fixture-preflight.log
       - name: Verify actual conversation search and Memory source taps
         if: matrix.ui_tests != ''
@@ -395,6 +416,24 @@ jobs:
               fi
             fi
           } 2>&1 | tee out/owner-backup-fixture-postflight.log
+      - name: Preserve local file provider diagnostics after the picker
+        if: always() && matrix.pr == 'owner-backup-system-picker-808'
+        shell: bash
+        run: |
+          set -u
+          if [ -n "${UDID:-}" ]; then
+            GROUP="$(xcrun simctl get_app_container "$UDID" com.apple.DocumentsApp group.com.apple.FileProvider.LocalStorage 2>/dev/null || true)"
+            if [ -n "$GROUP" ]; then
+              EXTERNAL="$GROUP/File Provider Storage/Poki-owner-backup-external-fixture.json"
+              if [ -f "$EXTERNAL" ]; then
+                shasum -a 256 "$EXTERNAL" | tee out/owner-external-fixture-postflight.txt
+              fi
+            fi
+            TIMEOUT="$(command -v timeout || command -v gtimeout)"
+            "$TIMEOUT" 120 xcrun simctl spawn "$UDID" log show --last 20m --style compact \
+              --predicate 'subsystem CONTAINS[c] "fileprovider" OR subsystem CONTAINS[c] "documentmanager" OR process CONTAINS[c] "fileprovider" OR process == "Files"' \
+              > out/owner-file-provider-diagnostics.log 2>&1 || true
+          fi
       - name: Capture simulator diagnostics on any failure
         if: failure()
         shell: bash
