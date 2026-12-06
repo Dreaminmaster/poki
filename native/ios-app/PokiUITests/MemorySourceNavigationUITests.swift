@@ -293,12 +293,42 @@ final class MemorySourceNavigationUITests: XCTestCase {
             XCTFail("The restored composer must have a visible touch target: \(app.debugDescription)")
             return
         }
-        app.typeText("continue")
-        let typed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value CONTAINS %@", "continue"), object: composer)
-        guard XCTWaiter.wait(for: [typed], timeout: 10) == .completed else {
-            screenshot(app, name: "Restored composer did not receive typed text")
-            XCTFail("The actual editor must contain the typed continuation: \(app.debugDescription)")
+        // Run #60 established real keyboard focus and the Send control, but
+        // the bulk keyboard event dropped one character ("coninue"). Wait for
+        // the keyboard, then verify each real keystroke before entering the next.
+        // Retry only an unchanged prefix; unexpected text is a test failure.
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 15) else {
+            screenshot(app, name: "Restored composer keyboard unavailable")
+            XCTFail("The actual software keyboard must appear: \(app.debugDescription)")
+            return
+        }
+        func editorText() -> String {
+            let value = composer.value as? String ?? ""
+            return value == "Message Poki" ? "" : value
+        }
+        guard editorText().isEmpty else {
+            XCTFail("A restored conversation must start with an empty continuation draft")
+            return
+        }
+        var prefix = ""
+        for character in "continue" {
+            let next = prefix + String(character)
+            for _ in 0..<2 {
+                guard editorText() == prefix else { break }
+                app.typeText(String(character))
+                let accepted = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "value == %@", next), object: composer)
+                if XCTWaiter.wait(for: [accepted], timeout: 3) == .completed { break }
+            }
+            guard editorText() == next else {
+                screenshot(app, name: "Restored composer keystroke mismatch")
+                XCTFail("Expected typed prefix \(next), got \(editorText()): \(app.debugDescription)")
+                return
+            }
+            prefix = next
+        }
+        guard editorText() == "continue" else {
+            XCTFail("The exact manual continuation must be present before Send")
             return
         }
         let send = app.buttons["composer.main"]
