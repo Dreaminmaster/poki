@@ -19,11 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: owner-backup-system-picker-808
+          - pr: archived-continuation-918-baseline
             device: iPhone
-            ref: 0607d97e3a8f678826a5e412929cb736107b3540
+            ref: 62ef6c291db42a61867418cdfc1c9a95ba52aae9
             tests: ''
-            ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
+            ui_tests: 'testArchivedContinuation918ReproducesWrongTask'
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
     runs-on: xcode-27
@@ -333,7 +333,7 @@ jobs:
           failures=0
           for case_name in $UI_CASES; do
             video_pid=""
-            if [ "$case_name" = testOwnerBackupSystemPickerImportsArchivedConversation ]; then
+            if [ "$case_name" = testOwnerBackupSystemPickerImportsArchivedConversation ] || [ "$case_name" = testArchivedContinuation918ReproducesWrongTask ]; then
               xcrun simctl io "$UDID" recordVideo --codec=h264 "out/ui-$case_name.mp4" > "out/ui-$case_name-video.log" 2>&1 &
               video_pid=$!
               sleep 2
