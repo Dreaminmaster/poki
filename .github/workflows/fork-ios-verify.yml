@@ -21,7 +21,7 @@ jobs:
         include:
           - pr: owner-backup-system-picker-808
             device: iPhone
-            ref: 659bafcbadc631f0bbb8781ad5f10d28bd83d10d
+            ref: 41461117507cc962a1506dd532fab865a6ddf7ea
             tests: ''
             ui_tests: 'testOwnerBackupSystemPickerImportsArchivedConversation'
             expected_baseline: false
