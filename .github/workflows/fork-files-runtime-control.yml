@@ -22,6 +22,10 @@ jobs:
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
           command -v xcodegen || brew install xcodegen
+          # Match the main simulator workflow's host dependencies.
+          if ! command -v timeout >/dev/null && ! command -v gtimeout >/dev/null; then brew install coreutils; fi
+          TIMEOUT="$(command -v timeout || command -v gtimeout)"
+          "$TIMEOUT" --version
           xcrun simctl list -j > out/inventory.json
           cat > probe/project.yml <<'YML'
           name: PickerProbe
@@ -159,7 +163,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          trap 'echo "::error::Control setup failed at line $LINENO: $BASH_COMMAND"' ERR
           TIMEOUT="$(command -v timeout || command -v gtimeout)"
+          echo "Timeout executable: $TIMEOUT"
           failures=0
           for version in 27-0 27-2; do
             runtime="com.apple.CoreSimulator.SimRuntime.iOS-$version"
