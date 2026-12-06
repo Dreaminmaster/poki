@@ -266,22 +266,28 @@ final class MemorySourceNavigationUITests: XCTestCase {
                 XCTFail("The local Poki folder disappeared when changing view: \(app.debugDescription)")
                 return
             }
-            // Tap the actual text inside the refreshed row, not the virtual
-            // folder icon or a coordinate inferred from an old screenshot.
-            let name = folder.staticTexts["Poki"].firstMatch
-            if !tapVisibleFrame(name) {
-                guard tapVisibleFrame(folder) else {
-                    XCTFail("The Poki container must have a visible row")
+            // Run #55 established that the JSON exists, and the actual
+            // List Mode hierarchy exposes a collapsed folder with its own
+            // DisclosureTriangle button. Selecting folder text does not
+            // expand that row. Use the system's explicit expansion control.
+            let disclosure = folder.buttons["DisclosureTriangle"].firstMatch
+            guard disclosure.waitForExistence(timeout: 8) else {
+                screenshot(app, name: "Owner backup folder has no disclosure control")
+                XCTFail("Expected the real Files folder expansion button: \(app.debugDescription)")
+                return
+            }
+            if (folder.value as? String) == "Collapsed" || disclosure.label == "Forward" {
+                guard tapVisibleFrame(disclosure) else {
+                    XCTFail("The Files folder expansion control must be visible")
                     return
                 }
             }
-            let title = nav.staticTexts["Poki"].firstMatch
-            guard title.waitForExistence(timeout: 12) || visibleCell(filePredicate) != nil else {
-                screenshot(app, name: "Owner backup local folder did not open")
-                XCTFail("The file exists in the independently checked app container, but the native folder did not open: \(app.debugDescription)")
+            guard waitForCell(filePredicate, timeout: 20) != nil else {
+                screenshot(app, name: "Owner backup after explicit folder expansion")
+                XCTFail("Expanding the local Poki folder must reveal the verified backup JSON: \(app.debugDescription)")
                 return
             }
-            screenshot(app, name: "Owner backup inside local Poki folder")
+            screenshot(app, name: "Owner backup revealed in expanded local Poki folder")
         }
         guard let file = waitForCell(filePredicate, timeout: 20) else {
             screenshot(app, name: "Owner backup file not found in picker")
@@ -290,6 +296,7 @@ final class MemorySourceNavigationUITests: XCTestCase {
         }
         screenshot(app, name: "Owner backup file before selection")
         let fileLabel = file.staticTexts.matching(filePredicate).firstMatch
+        // Select the now-visible actual file, not the folder's disclosure.
         guard tapVisibleFrame(fileLabel) || tapVisibleFrame(file) else {
             XCTFail("The real backup file must have a visible touch target")
             return
