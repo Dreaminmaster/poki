@@ -1,0 +1,68 @@
+name: Fork update fixture baseline and integration
+on:
+  push:
+    branches: [ci/update-finish-comparison-20261206]
+    paths: [.github/workflows/fork-update-finish-comparison.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: xcode-27
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e76bb234fb63b1cc18f78b2376f5a66e5a7a562a
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: dbf65010e9f6713f7f1d4ca54096d9214c2b4351
+          path: candidate
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Select Xcode and verify both source revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE="$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          test "$(git -C baseline rev-parse HEAD)" = "e76bb234fb63b1cc18f78b2376f5a66e5a7a562a"
+          test "$(git -C candidate rev-parse HEAD)" = "dbf65010e9f6713f7f1d4ca54096d9214c2b4351"
+          git -C candidate diff --check fcdc4b4232c3cb13902f8708df76efb785d90015 HEAD
+          test "$(git -C candidate diff --name-only fcdc4b4232c3cb13902f8708df76efb785d90015 HEAD)" = "test/fixtures/update-finish/Runtime.swift"
+          mkdir -p out
+      - name: Reproduce unmodified main failure
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          (cd baseline && node --test test/update-finish.test.mjs) 2>&1 | tee out/baseline-update-finish.log
+          status=${PIPESTATUS[0]}
+          set -e
+          test "$status" -ne 0
+          grep -F "cannot find 'LoopbackRecovery' in scope" out/baseline-update-finish.log
+      - name: Confirm existing PR 850 adapter fixes the fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd candidate && node --test test/update-finish.test.mjs) 2>&1 | tee out/candidate-update-finish.log
+          grep -F "PASS: confirmed update terminates the process with status 0" out/candidate-update-finish.log
+      - name: Run root suite on five PRs plus existing fixture repair
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd candidate
+          npm ci
+          npm ci --prefix agent
+          npm test 2>&1 | tee ../out/combined-root-tests.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-finish-comparison
+          path: out/
+          if-no-files-found: warn
