@@ -19,11 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: archived-continuation-918-baseline
+          - pr: session-delete-recovery-baseline
             device: iPhone
-            ref: 62ef6c291db42a61867418cdfc1c9a95ba52aae9
+            ref: 375013e54a4dbd6338406a2736c869c57c7601d8
             tests: ''
-            ui_tests: 'testArchivedContinuation918ReproducesWrongTask'
+            ui_tests: ''
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
     runs-on: xcode-27
@@ -286,6 +286,37 @@ jobs:
           assert "A restored interrupted task must remain resumable" in log, log[-4000:]
           assert "Expected an interrupted task card" in log, log[-4000:]
           print("Both old-code interruption failures reproduced; the older-backup protection still passes.")
+          PY
+      - name: Reproduce real session deletion failure and confirm normal deletion
+        if: matrix.pr == 'session-delete-recovery-baseline'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TIMEOUT=$(command -v timeout || command -v gtimeout)
+          set +e
+          "$TIMEOUT" 1800 xcodebuild test-without-building -project native/ios-app/Poki.xcodeproj -scheme Poki \
+            -destination "id=$UDID" -derivedDataPath build/history-review \
+            -only-testing:PokiTests/SessionArchiveTests/testFailedDeleteRetriesAfterDirectoryBecomesWritable \
+            -only-testing:PokiTests/SessionArchiveTests/testOrdinaryDeleteStaysDeletedAfterFlushAndReopen \
+            -parallel-testing-enabled NO -resultBundlePath out/session-delete-baseline.xcresult \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            2>&1 | tee out/session-delete-baseline.log
+          status=${PIPESTATUS[0]}
+          set -e
+          test "$status" = 65
+          xcrun xcresulttool get test-results summary --path out/session-delete-baseline.xcresult | tee out/session-delete-baseline.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("out/session-delete-baseline.json"))
+          log = open("out/session-delete-baseline.log").read()
+          assert d["totalTestCount"] == 2 and d["failedTests"] == 1 and d["passedTests"] == 1 and d["skippedTests"] == 0, d
+          assert "testFailedDeleteRetriesAfterDirectoryBecomesWritable" in json.dumps(d.get("testFailures", [])), d
+          expected = ["A later flush should retry the failed delete", "An explicitly removed conversation must not reappear after recovery"]
+          for message in expected:
+              assert message in log, log[-6000:]
+          assert "The simulator did not enforce the injected directory permissions" not in log
+          assert "The real delete must encounter the injected filesystem failure" not in log
+          print("EXPECTED OLD-CODE DEFECT: real deletion failed; later flush did not retry; ordinary delete passed.")
           PY
       - name: Independently verify the installed owner backup fixture before recording
         if: matrix.pr == 'owner-backup-system-picker-808'
