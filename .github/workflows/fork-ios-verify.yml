@@ -19,10 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: session-delete-relaunch-boundary
+          - pr: session-delete-scoped-flush-integration
             device: iPhone
-            ref: 94926338abe86e88823d7d9b6340c0746bb864b8
-            tests: ''
+            ref: 8b4ad2f33b8577ae9e916dca5d33d9c9c1d8d565
+            tests: 'SessionArchiveTests:25'
             ui_tests: ''
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
