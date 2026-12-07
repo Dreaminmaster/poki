@@ -283,6 +283,7 @@ final class SessionStore {
 
     private final class WriteFailures: @unchecked Sendable {
         private var ids: Set<String> = []
+        private var failedDeletes: [String: URL] = [:]
 
         func write(_ snapshots: [(URL, SavedSession)], retryingFrom current: [(URL, SavedSession)] = []) {
             let pending = Set(snapshots.map { $0.1.id })
@@ -292,6 +293,8 @@ final class SessionStore {
             }
             let encoder = JSONEncoder()
             for (url, session) in snapshots + retries {
+                // A later save of this identity supersedes an earlier delete.
+                failedDeletes.removeValue(forKey: session.id)
                 do {
                     try encoder.encode(session).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                     ids.remove(session.id)
@@ -302,6 +305,31 @@ final class SessionStore {
         }
 
         func forget(_ ids: Set<String>) { self.ids.subtract(ids) }
+
+        func delete(_ id: String, at url: URL) {
+            ids.remove(id)
+            do {
+                try FileManager.default.removeItem(at: url)
+                failedDeletes.removeValue(forKey: id)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                failedDeletes.removeValue(forKey: id)
+            } catch {
+                failedDeletes[id] = url
+            }
+        }
+
+        // Like failed writes, failed deletes can be retried by a later full flush.
+        // A recreated identity is no longer a pending deletion.
+        func retryDeletes(excluding currentIDs: Set<String>) {
+            let pending = failedDeletes
+            for (id, url) in pending {
+                if currentIDs.contains(id) {
+                    failedDeletes.removeValue(forKey: id)
+                } else {
+                    delete(id, at: url)
+                }
+            }
+        }
     }
     /// The outside agent sessions seen since launch: id → client name.
     /// Each MCP session's client name (its clientInfo at initialize), kept across launches: an agent
@@ -773,8 +801,7 @@ final class SessionStore {
         let url = file(id)
         let failures = writeFailures
         writeQueue.async {
-            failures.forget([id])
-            try? FileManager.default.removeItem(at: url)
+            failures.delete(id, at: url)
         }
         removed = Removal(id: id, serial: (removed?.serial ?? 0) + 1)
     }
@@ -988,7 +1015,11 @@ final class SessionStore {
         let snapshots = pendingWrites.compactMap { id in session(id).map { (file(id), $0) } }
         pendingWrites = []
         let current = sessions.map { (file($0.id), $0) }
-        writeQueue.sync { writeFailures.write(snapshots, retryingFrom: current) }
+        let currentIDs = Set(current.map { $0.1.id })
+        writeQueue.sync {
+            writeFailures.retryDeletes(excluding: currentIDs)
+            writeFailures.write(snapshots, retryingFrom: current)
+        }
     }
 
     /// Past the limit, the oldest conversations in the list go, one just brought back from the archive
