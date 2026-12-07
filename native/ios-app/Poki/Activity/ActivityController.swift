@@ -434,7 +434,25 @@ final class ActivityController {
 
     /// Updates that change what the person must do or know go out at once, ahead of plain progress.
     private static func isCritical(_ state: PokiState, after old: PokiState) -> Bool {
-        state.phase != old.phase || state.approval?.id != old.approval?.id || state.decision != old.decision || state.pin != old.pin || state.question?.id != old.question?.id
+        state.phase != old.phase || state.approval?.id != old.approval?.id || state.decision != old.decision || state.pin != old.pin
+            || state.question?.id != old.question?.id || (state.phase == .idle && state.voice != old.voice)
+    }
+
+    func showVoice(_ voice: PokiState.Voice?) {
+        if let voice, state.voice == nil, state.phase.isRunOutcome {
+            foldRun(voice: voice)
+        } else {
+            update { $0.voice = voice }
+        }
+    }
+
+    func finishVoiceTurn() {
+        guard !chatOwnsCompletion, state.voice != nil, state.stepCount > 0, canFinishRun else { return }
+        foldRun(voice: state.voice)
+    }
+
+    private var canFinishRun: Bool {
+        state.phase == .working && state.approval == nil && state.handoff == nil && state.question == nil
     }
 
     /// A run of steps counts as finished after `finishAfter` without a new one, for an agent that does
@@ -488,17 +506,20 @@ final class ActivityController {
     /// The chat's task ended: the run is finished now, not after the quiet wait. `alert` false when
     /// the chat tells the owner itself (its reply notification). True when the finish pop-up went to a
     /// Dynamic Island, so no banner is needed on top of it. `result` is finish_task's summary of a task
-    /// that succeeded (or, in a talk, what Poki said at its end), `task` the task as the owner asked it:
-    /// the finished run says what it came to.
+    /// that succeeded. `task` is the request as the owner asked it.
     @discardableResult
     func finishNow(alert: Bool, result: String? = nil, task: String? = nil) -> Bool {
         finishTimer?.cancel()
         chatOwnsCompletion = false
-        guard state.phase == .working, state.approval == nil, state.handoff == nil, state.question == nil else {
+        guard canFinishRun else {
             if Self.runPhases.contains(state.phase) { AppLog.shared.add("activity", "the run was not marked finished: the activity shows \(state.phase.rawValue)") }
             return false
         }
         inStep = false
+        if let voice = state.voice {
+            foldRun(voice: voice)
+            return false
+        }
         state.result = result.map(Self.oneLine)
         state.task = task.map(Self.oneLine)
         return finish(alert: alert)
@@ -546,13 +567,22 @@ final class ActivityController {
         foldTimer = Task { [weak self, foldAfter] in
             try? await Task.sleep(for: foldAfter)
             guard !Task.isCancelled, let self, self.state.phase.isRunOutcome else { return }
-            self.update { state in
-                state.phase = .idle
-                state.headline = "Waiting for agent"
-                state.previous = nil; state.stepCount = 0; state.failedCount = 0; state.failedSteps = nil
-                state.since = nil; state.endedAt = nil; state.event = nil; state.plan = nil
-                state.result = nil; state.task = nil
-            }
+            self.foldRun(voice: self.state.voice)
+        }
+    }
+
+    private func foldRun(voice: PokiState.Voice?) {
+        inStep = false
+        justRecorded = false
+        runAnnounced = false
+        eventTimer?.cancel()
+        update { state in
+            state.phase = .idle
+            state.voice = voice
+            state.headline = "Waiting for agent"
+            state.previous = nil; state.stepCount = 0; state.failedCount = 0; state.failedSteps = nil
+            state.since = nil; state.endedAt = nil; state.event = nil; state.plan = nil
+            state.result = nil; state.task = nil; state.app = nil; state.thumbnailVersion = 0
         }
     }
 
