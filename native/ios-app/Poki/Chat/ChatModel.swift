@@ -770,9 +770,10 @@ final class ChatModel {
         let answeredRequest = entries.first { $0.id == answeredID }
         let linkedTask: String?
         var countedScrollRequestID: UUID?
-        var countedScroll = MessageScrollTarget.parse(text)?.messageCount.map(MessageScroll.init(target:))
+        var countedScroll: MessageScroll?
         let continuation: String?
         if let resumedTask {
+            countedScroll = MessageScroll(request: resumedTask)
             linkedTask = resumedTask
             continuation = "The owner selected this saved task to resume: \(resumedTask). Recheck the current screen and continue from the saved progress; do not substitute a task from long-term memory."
         } else if let answeredRequest, case .you(let requestedText, _) = answeredRequest.kind {
@@ -782,10 +783,11 @@ final class ChatModel {
                 countedScroll = pendingCountedScroll.progress
                 countedScroll?.rereadAfterReply()
             } else {
-                countedScroll = MessageScrollTarget.parse(requestedText)?.messageCount.map(MessageScroll.init(target:))
+                countedScroll = MessageScroll(request: requestedText)
             }
             continuation = "The owner's latest message answers your question about this task: \(requestedText). Recheck the current screen before continuing. Verify the requested count before completing it."
         } else {
+            countedScroll = MessageScroll(request: text)
             linkedTask = nil
             continuation = nil
         }
@@ -1744,12 +1746,15 @@ final class ChatModel {
                 phoneArgs["actions"] = actions
             }
             var countedDistance: Double?
-            if call.name == "do", let messageScroll, messageScroll.started, !actions.isEmpty || args["finish"] as? Bool == true {
+            if call.name == "do", args["finish"] as? Bool == true, let scroll = messageScroll {
+                return scroll.progress(error: true)
+            }
+            if call.name == "do", let messageScroll, messageScroll.started, !actions.isEmpty {
                 if messageScroll.reachedTarget || messageScroll.reachedTop || messageScroll.needsCount {
                     return messageScroll.progress(error: true)
                 }
                 let skipsReads = actions.contains { $0["run"] != nil || $0["path"] != nil }
-                if actions.count > 1 || skipsReads || args["finish"] as? Bool == true {
+                if actions.count > 1 || skipsReads {
                     return PokiCore.ToolAnswer(text: "Send one scroll at a time and verify the next screen before continuing.", jpeg: nil, isError: true)
                 }
                 if let scroll = scrolls.first {

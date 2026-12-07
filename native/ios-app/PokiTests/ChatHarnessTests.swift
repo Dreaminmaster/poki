@@ -363,6 +363,39 @@ final class ChatHarnessTests: XCTestCase {
         }
     }
 
+    func testSendingMessageTextWithAQuantitySkipsScrollVerification() async throws {
+        for request in ["给妈妈发微信：帮我买 5 条毛巾", "给妈妈发一条微信：往上翻两页能看到照片"] {
+            let server = try FakeCompletions(replies: [
+                FakeCompletions.tool("finish_task", ["success": true, "summary": "Message sent.",
+                                                     "details": [], "answer": ["kind": "action"]]),
+                FakeCompletions.text("Message sent."),
+            ])
+            let chat = self.chat(on: server)
+            defer { SessionStore.shared.delete(chat.sessionID) }
+            let result = await chat.runDelegated(request)
+            let first = try XCTUnwrap(server.requests.first)
+            XCTAssertFalse(Self.toolNames(first).contains("count_messages"), request)
+            XCTAssertFalse(FakeCompletions.system(first).contains("count_messages"), request)
+            XCTAssertEqual(result.success, true, result.text)
+        }
+    }
+
+    func testFinishingBeforeTheFifthMessageIsVerifiedRejectsSuccess() async throws {
+        for request in ["每次最多滑 1 屏，往上翻到第 5 条消息", "在微信里往上翻，直到第 5 条消息", "往上翻到第 5 条消息就停"] {
+            let server = try FakeCompletions(replies: [
+                FakeCompletions.tool("finish_task", ["success": true, "summary": "Reached the fifth message.",
+                                                     "details": [], "answer": ["kind": "action"]]),
+                FakeCompletions.text("Reached the fifth message."),
+            ])
+            let chat = self.chat(on: server)
+            defer { SessionStore.shared.delete(chat.sessionID) }
+            let result = await chat.runDelegated(request)
+            XCTAssertEqual(result.success, false, request)
+            let receipt = Self.toolAnswer(try XCTUnwrap(server.requests.last))
+            XCTAssertTrue(receipt.contains("Confirmed 0 of 5 older messages."), receipt)
+        }
+    }
+
     func testExplicitCountWordingRequiresVerification() async throws {
         enum Expected {
             case messages(Int), screens(Int), ordinary

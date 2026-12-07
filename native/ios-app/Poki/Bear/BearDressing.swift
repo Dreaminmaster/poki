@@ -34,12 +34,10 @@ final class BearDressing {
         }
 
         private static func channel(for mesh: String, slot: BearOutfitSlot) -> BearOutfitColorChannel? {
-            if slot == .clothes {
-                if mesh.hasPrefix("Primary_") { return .primary }
-                if mesh.hasPrefix("Accent_") { return .accent }
-                return nil
-            }
-            // The shipped headwear names every mesh Fixed_. Opt in the fabric and frames by name.
+            if mesh.hasPrefix("Primary_") { return .primary }
+            if mesh.hasPrefix("Accent_") { return .accent }
+            guard slot == .headwear else { return nil }
+            // The original headwear uses Fixed_ names for its editable fabrics and frames.
             switch mesh {
             case "Fixed_N_01_p", "Fixed_N_02_shell", "Fixed_N_03_p", "Fixed_N_05_p", "Fixed_N_06_p",
                  "Fixed_N_07_p", "Fixed_N_08_p", "Fixed_N_09_p", "Fixed_N_10_frame", "Fixed_N_11_p",
@@ -73,6 +71,7 @@ final class BearDressing {
             let model: ModelEntity
             let joints: [Int]
             let paints: [Int: Paint]
+            let sleeve: BearSleeveFit?
         }
 
         let root = Entity()
@@ -91,7 +90,8 @@ final class BearDressing {
                     let indices = model.jointNames.compactMap { joints.firstIndex(of: $0) }
                     if indices.count == model.jointNames.count, let component = model.model {
                         let paints = Paint.materials(in: component, slot: slot)
-                        skins.append(Skin(model: model, joints: indices, paints: paints))
+                        let sleeve = slot == .clothes ? BearSleeveFit(model: model, joints: joints) : nil
+                        skins.append(Skin(model: model, joints: indices, paints: paints, sleeve: sleeve))
                         if let light { model.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light)) }
                     } else {
                         model.isEnabled = false
@@ -106,6 +106,7 @@ final class BearDressing {
         func follow(_ joints: [Transform]) {
             for skin in skins {
                 skin.model.jointTransforms = skin.joints.map { joints[$0] }
+                skin.sleeve?.apply(to: skin.model, joints: joints)
             }
         }
 
