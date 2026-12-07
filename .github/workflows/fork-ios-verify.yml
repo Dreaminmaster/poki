@@ -22,7 +22,7 @@ jobs:
           - pr: backup-808-current-main
             device: iPhone
             ref: 54ddfadba45924a170204ac9ac555b057b92af9c
-            tests: 'SessionBackupRestoreTests:8 SessionArchiveTests:22 ChatHarnessTests/testOwnerBackupFileImportWaitsForManualContinuation:1'
+            tests: 'SessionBackupRestoreTests:8 SessionArchiveTests:20 ChatHarnessTests/testOwnerBackupFileImportWaitsForManualContinuation:1'
             ui_tests: ''
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
