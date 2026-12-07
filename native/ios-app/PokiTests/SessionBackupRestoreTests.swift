@@ -203,6 +203,48 @@ final class SessionBackupRestoreTests: XCTestCase {
         XCTAssertEqual(target.notes.count, 2)
     }
 
+    func testOwnerImportDoesNotRetryUnrelatedOrProtectedLiveSessionWrites() async throws {
+        let store = SessionStore(folder: folder, defaults: defaults)
+        defer { store.flush() }
+        var other = session(live: false)
+        other.id = "unrelated-local"
+        let otherURL = folder.appendingPathComponent(other.id + ".json")
+        let liveID = "protected-live"
+        let liveURL = folder.appendingPathComponent(liveID + ".json")
+        for url in [otherURL, liveURL] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        }
+        try store.restore(backup(other))
+        store.save(voice: liveID, started: Date(),
+                   lines: [VoiceLine(role: .you, text: "Local synthetic conversation")], live: true)
+        let active = try XCTUnwrap(store.session(liveID))
+        store.flush()
+        for url in [otherURL, liveURL] { try FileManager.default.removeItem(at: url) }
+
+        let original = session(live: true)
+        var protectedBackup = session(live: false)
+        protectedBackup.id = liveID
+        protectedBackup.updated = active.updated.addingTimeInterval(60)
+        let first = try JSON.parse(String(decoding: backup(original), as: UTF8.self))
+        let second = try JSON.parse(String(decoding: backup(protectedBackup), as: UTF8.self))
+        let source = RoutineStore(url: nil)
+        source.extrasProvider = { ["sessions": .array([first, second])] }
+        let file = folder.appendingPathComponent("scoped-owner-backup.json")
+        try source.exportData(includeExtras: true).write(to: file)
+        let library = MemoryLibrary(store: RoutineStore(url: nil), sessionStore: store)
+        await library.importFile(file)
+
+        XCTAssertTrue(library.message?.contains("saved sessions") == true)
+        XCTAssertEqual(store.session(liveID), active)
+        XCTAssertNotNil(SessionStore(folder: folder, defaults: defaults).session(original.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: otherURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: liveURL.path))
+
+        store.flush()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: otherURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: liveURL.path))
+    }
+
     func testCompletedLocalCopyWinsOverOlderLiveBackup() throws {
         let store = SessionStore(folder: folder, defaults: defaults)
         defer { store.flush() }

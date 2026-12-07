@@ -960,15 +960,21 @@ final class SessionStore {
         guard let value = extras["sessions"] else { return false }
         guard let records = value.array else { throw CocoaError(.fileReadCorruptFile) }
         let incoming = try records.map { try Self.decodeBackupSession($0.data()) }
-        for session in incoming { mergeRestoredSession(session) }
-        if !incoming.isEmpty {
-            flush()
-            // A failed write remains retryable in memory, but must not be reported
-            // as a completed import. Re-importing the same backup retries even
-            // when its snapshot is already present and the merge is a no-op.
-            guard !incoming.contains(where: { writeFailures.needsFlush($0.id) }) else {
-                throw CocoaError(.fileWriteUnknown)
-            }
+        var importedIDs: Set<String> = []
+        for record in incoming {
+            // Keep live or strictly newer local conversations outside the import's
+            // persistence result. An equal snapshot may be a failed earlier import.
+            if let local = session(record.id), local.live || local.updated > record.updated { continue }
+            mergeRestoredSession(record)
+            importedIDs.insert(record.id)
+        }
+        // Respect the existing list retention limit; only check retained records.
+        let retainedIDs = importedIDs.filter { session($0) != nil }
+        for id in retainedIDs.sorted() { flush(sessionID: id) }
+        // A failed write remains retryable in memory, but must not be reported as
+        // a completed import. Do not flush or attribute unrelated local failures.
+        guard !retainedIDs.contains(where: { writeFailures.needsFlush($0) }) else {
+            throw CocoaError(.fileWriteUnknown)
         }
         return !incoming.isEmpty
     }
