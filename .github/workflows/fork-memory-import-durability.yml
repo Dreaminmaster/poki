@@ -1,49 +1,57 @@
-name: Fork Memory import durability comparison
+name: Fork Memory import final verification
 on:
   push:
     branches: [test/memory-import-durability-20261208]
+    paths: [.github/workflows/fork-memory-import-durability.yml]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  verify:
+  core:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 2c17ef0249e2854e3dbf9ee039f984e32a2334c0
           persist-credentials: false
-          fetch-depth: 0
-      - name: Verify source and Swift toolchain
+      - name: Verify exact source
         run: |
-          git rev-parse HEAD
-          git merge-base --is-ancestor 3aa2318124d2be18ad9d38a749621a74289a1377 HEAD
+          test "$(git rev-parse HEAD)" = 2c17ef0249e2854e3dbf9ee039f984e32a2334c0
           swift --version
-      - name: Reproduce the failure on unmodified main
+      - name: Full PokiCore suite
         shell: bash
         run: |
           set -euo pipefail
-          source_file=native/ios/PokiCore/Sources/PokiCore/Routines.swift
-          trap 'git restore -- "$source_file"' EXIT
-          git show 3aa2318124d2be18ad9d38a749621a74289a1377:"$source_file" > "$source_file"
-          set +e
-          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests.testImportWriteFailureLeavesMemoryUnchangedAndCanRetry 2>&1 | tee baseline.log
-          result=${PIPESTATUS[0]}
-          set -e
-          test "$result" -ne 0
-          grep -F "Import must report primary persistence failure" baseline.log
-          grep -F "A failed import must not publish unpersisted memory" baseline.log
-      - name: Verify corrected primary memory import and existing routine tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          git diff --exit-code
-          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests 2>&1 | tee fixed.log
-          grep -F "testImportWriteFailureLeavesMemoryUnchangedAndCanRetry" fixed.log
+          swift test --package-path native/ios/PokiCore --jobs 2 2>&1 | tee core.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: memory-import-durability
-          path: |
-            baseline.log
-            fixed.log
+          name: memory-import-final-core
+          path: core.log
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c17ef0249e2854e3dbf9ee039f984e32a2334c0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify exact source and install dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = 2c17ef0249e2854e3dbf9ee039f984e32a2334c0
+          npm ci
+          npm ci --prefix agent
+      - name: Required repository tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm test 2>&1 | tee node.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memory-import-final-node
+          path: node.log
