@@ -19,11 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: search-759-current-main
+          - pr: backup-808-current-main
             device: iPhone
-            ref: be74c13c2d7c2a9e35fb830488899f2997a2c345
-            tests: 'ConversationSearchTests:18 SessionArchiveTests:22 ChatScrollTests:13'
-            ui_tests: 'testConversationSearchOpensNormalMessageAtExactHit testConversationSearchRevealsSelectedGreetingOnly testNarrowMemorySourceOpensActualTranscriptWithoutReplacingDraft'
+            ref: 54ddfadba45924a170204ac9ac555b057b92af9c
+            tests: 'SessionBackupRestoreTests:8 SessionArchiveTests:22 ChatHarnessTests/testOwnerBackupFileImportWaitsForManualContinuation:1'
+            ui_tests: ''
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
     runs-on: xcode-27
