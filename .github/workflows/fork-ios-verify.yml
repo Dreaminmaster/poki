@@ -19,10 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: session-delete-retry-candidate
+          - pr: session-delete-relaunch-boundary
             device: iPhone
-            ref: 722fa0465189b3430efcffb24cf4a925fc579590
-            tests: 'SessionArchiveTests:21'
+            ref: 94926338abe86e88823d7d9b6340c0746bb864b8
+            tests: ''
             ui_tests: ''
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
@@ -317,6 +317,36 @@ jobs:
           assert "The simulator did not enforce the injected directory permissions" not in log
           assert "The real delete must encounter the injected filesystem failure" not in log
           print("EXPECTED OLD-CODE DEFECT: real deletion failed; later flush did not retry; ordinary delete passed.")
+          PY
+      - name: Verify same-process deletion recovery and reproduce remaining relaunch boundary
+        if: matrix.pr == 'session-delete-relaunch-boundary'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TIMEOUT=$(command -v timeout || command -v gtimeout)
+          set +e
+          "$TIMEOUT" 1800 xcodebuild test-without-building -project native/ios-app/Poki.xcodeproj -scheme Poki \
+            -destination "id=$UDID" -derivedDataPath build/history-review \
+            -only-testing:PokiTests/SessionArchiveTests \
+            -parallel-testing-enabled NO -resultBundlePath out/session-delete-relaunch.xcresult \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            2>&1 | tee out/session-delete-relaunch.log
+          status=${PIPESTATUS[0]}
+          set -e
+          test "$status" = 65
+          xcrun xcresulttool get test-results summary --path out/session-delete-relaunch.xcresult | tee out/session-delete-relaunch.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("out/session-delete-relaunch.json"))
+          log = open("out/session-delete-relaunch.log").read()
+          assert d["totalTestCount"] == 23 and d["failedTests"] == 2 and d["passedTests"] == 21 and d["skippedTests"] == 0, d
+          for name in ("testFailedDeleteSurvivesImmediateStoreRecreation", "testFailedDeleteSurvivesDeferredStoreRecreation"):
+              assert name in json.dumps(d.get("testFailures", [])), d
+          for message in ("A deleted conversation must not reappear in a new store", "A new store must finish the pending deletion"):
+              assert log.count(message) >= 2, log[-8000:]
+          assert "Directory permission fault was not enforced" not in log
+          assert "Expected original session file to remain after injected deletion failure" not in log
+          print("21 regression tests passed; both expected relaunch durability failures reproduced. This is not a full fix.")
           PY
       - name: Independently verify the installed owner backup fixture before recording
         if: matrix.pr == 'owner-backup-system-picker-808'
