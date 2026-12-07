@@ -514,4 +514,89 @@ final class SessionArchiveTests: XCTestCase {
         XCTAssertEqual(reopened.session("save-requested")?.name, "Latest requested edit")
     }
 
+    /// A separate SessionStore instance has no in-memory failed-delete set.
+    /// Both launch paths must respect an explicit delete that failed on disk.
+    /// These tests characterize the next durability boundary; they do not
+    /// simulate killing the operating-system process or power loss.
+    private func exerciseFailedDeleteAcrossStoreRecreation(deferred: Bool) async throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        let manager = FileManager.default
+        let id = deferred ? "deferred-delete-reopen" : "immediate-delete-reopen"
+        let target = folder.appendingPathComponent(id + ".json")
+        let probe = folder.appendingPathComponent("reopen-permission-probe.txt")
+        _ = try saveEarlier(id, lines: ["Synthetic removed conversation"])
+        let kept = try saveEarlier("reopen-keep", lines: ["Unrelated conversation"])
+        try Data("probe".utf8).write(to: probe)
+
+        do {
+            let original = launch()
+            try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+            defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+            do {
+                try manager.removeItem(at: probe)
+                XCTFail("Directory permission fault was not enforced")
+                return
+            } catch {
+                XCTAssertTrue(manager.fileExists(atPath: probe.path))
+            }
+            original.delete(id)
+            original.flush()
+            XCTAssertNil(original.session(id))
+            guard manager.fileExists(atPath: target.path) else {
+                XCTFail("Expected original session file to remain after injected deletion failure")
+                return
+            }
+        }
+
+        // Do not flush the original store after permission recovery. Create a
+        // fresh store and defaults instance, like a subsequent application launch.
+        let reopenedDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let reopened = SessionStore(folder: folder, defaults: reopenedDefaults, deferLoad: deferred)
+        await reopened.waitUntilLoaded()
+        XCTAssertNil(reopened.session(id), "A deleted conversation must not reappear in a new store")
+        reopened.flush()
+        XCTAssertFalse(manager.fileExists(atPath: target.path), "A new store must finish the pending deletion")
+        XCTAssertEqual(reopened.session(kept.id), kept)
+    }
+
+    func testFailedDeleteSurvivesImmediateStoreRecreation() async throws {
+        try await exerciseFailedDeleteAcrossStoreRecreation(deferred: false)
+    }
+
+    func testFailedDeleteSurvivesDeferredStoreRecreation() async throws {
+        try await exerciseFailedDeleteAcrossStoreRecreation(deferred: true)
+    }
+
+    /// An earlier delete must not target a replacement written while the old
+    /// deletion was pending. Use a separate atomic file replacement to model
+    /// that boundary; this is not a claim that Poki currently has two writers.
+    func testFailedDeleteDoesNotRemoveReplacedFile() throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        let manager = FileManager.default
+        let id = "replacement-on-disk"
+        let target = folder.appendingPathComponent(id + ".json")
+        let probe = folder.appendingPathComponent("replacement-permission-probe.txt")
+        let original = try saveEarlier(id, lines: ["Synthetic old conversation"])
+        try Data("probe".utf8).write(to: probe)
+        let store = launch()
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        XCTAssertThrowsError(try manager.removeItem(at: probe))
+        store.delete(id)
+        store.flush()
+        XCTAssertNil(store.session(id))
+        guard manager.fileExists(atPath: target.path) else {
+            XCTFail("Expected original file to survive the injected delete failure")
+            return
+        }
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        var replacement = original
+        replacement.title = "Synthetic replacement"
+        replacement.updated = original.updated.addingTimeInterval(10)
+        replacement.entries = [ChatEntry(.you("Different conversation content", delivered: true))]
+        try JSONEncoder().encode(replacement).write(to: target, options: .atomic)
+        store.flush()
+        XCTAssertEqual(launch().session(id), replacement, "A failed deletion must not erase changed file contents")
+    }
+
 }
