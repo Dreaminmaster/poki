@@ -374,4 +374,41 @@ final class SessionArchiveTests: XCTestCase {
         XCTAssertEqual(reopened.session(kept.id), kept)
     }
 
+    func testRecreatedSessionSupersedesFailedDelete() throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        let manager = FileManager.default
+        let id = "recreated-target"
+        let file = folder.appendingPathComponent(id + ".json")
+        let probe = folder.appendingPathComponent("permission-probe.txt")
+        _ = try saveEarlier(id, lines: ["Synthetic old conversation"])
+        try Data("probe".utf8).write(to: probe)
+        let store = launch()
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        XCTAssertThrowsError(try manager.removeItem(at: probe))
+        store.delete(id)
+        store.flush()
+        XCTAssertNil(store.session(id))
+        XCTAssertTrue(manager.fileExists(atPath: file.path))
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        store.save(voice: id, started: Date(), lines: [
+            VoiceLine(role: .you, text: "Synthetic replacement"),
+            VoiceLine(role: .poki, text: "Replacement reply")
+        ], live: false)
+        let replacement = try XCTUnwrap(store.session(id))
+        store.flush()
+        store.flush()
+        XCTAssertEqual(launch().session(id), replacement, "A stale failed deletion must not remove a newly saved session")
+    }
+
+    func testDeletingAnAlreadyMissingFileIsHarmless() throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        _ = try saveEarlier("missing-delete", lines: ["Synthetic conversation"])
+        let store = launch()
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("missing-delete.json"))
+        store.delete("missing-delete")
+        store.flush()
+        XCTAssertNil(launch().session("missing-delete"))
+    }
+
 }
