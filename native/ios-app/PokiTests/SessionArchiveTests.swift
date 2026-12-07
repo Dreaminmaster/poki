@@ -394,4 +394,124 @@ final class SessionArchiveTests: XCTestCase {
         XCTAssertEqual(relaunched.session("old")?.entries, old.entries, "the conversation just brought back stays")
         XCTAssertNil(relaunched.session("listed-0"), "the oldest of the others goes instead")
     }
+    /// A transient deletion failure must not leave a conversation that was
+    /// removed from the UI to silently reappear after a later successful flush.
+    /// Exercise the actual store and file operations, not a mock call sequence.
+    func testFailedDeleteRetriesAfterDirectoryBecomesWritable() throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        let manager = FileManager.default
+        let target = folder.appendingPathComponent("delete-target.json")
+        let probe = folder.appendingPathComponent("permission-probe.txt")
+        _ = try saveEarlier("delete-target", lines: ["Synthetic private conversation"])
+        let kept = try saveEarlier("keep-target", lines: ["Unrelated conversation"])
+        try Data("synthetic probe".utf8).write(to: probe)
+        let store = launch()
+        XCTAssertNotNil(store.session("delete-target"))
+
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        // Verify that this runtime actually enforces the fault. A privileged
+        // process that can remove the probe is not a valid baseline.
+        do {
+            try manager.removeItem(at: probe)
+            XCTFail("The simulator did not enforce the injected directory permissions")
+            return
+        } catch {
+            XCTAssertTrue(manager.fileExists(atPath: probe.path))
+        }
+        store.delete("delete-target")
+        store.flush() // Serial write queue barrier: the deletion attempt has finished.
+        XCTAssertNil(store.session("delete-target"))
+        guard manager.fileExists(atPath: target.path) else {
+            XCTFail("The real delete must encounter the injected filesystem failure")
+            return
+        }
+
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        store.flush()
+        let reopened = launch()
+        XCTAssertFalse(manager.fileExists(atPath: target.path),
+                       "A later flush should retry the failed delete")
+        XCTAssertNil(reopened.session("delete-target"),
+                     "An explicitly removed conversation must not reappear after recovery")
+        XCTAssertEqual(reopened.session(kept.id), kept, "Unrelated history must survive")
+    }
+
+    func testOrdinaryDeleteStaysDeletedAfterFlushAndReopen() throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        _ = try saveEarlier("delete-control", lines: ["Synthetic conversation"])
+        let kept = try saveEarlier("keep-control", lines: ["Unrelated conversation"])
+        let store = launch()
+        store.delete("delete-control")
+        store.flush()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("delete-control.json").path))
+        let reopened = launch()
+        XCTAssertNil(reopened.session("delete-control"))
+        XCTAssertEqual(reopened.session(kept.id), kept)
+    }
+
+    func testRecreatedSessionSupersedesFailedDelete() throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        let manager = FileManager.default
+        let id = "recreated-target"
+        let file = folder.appendingPathComponent(id + ".json")
+        let probe = folder.appendingPathComponent("permission-probe.txt")
+        _ = try saveEarlier(id, lines: ["Synthetic old conversation"])
+        try Data("probe".utf8).write(to: probe)
+        let store = launch()
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        XCTAssertThrowsError(try manager.removeItem(at: probe))
+        store.delete(id)
+        store.flush()
+        XCTAssertNil(store.session(id))
+        XCTAssertTrue(manager.fileExists(atPath: file.path))
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        store.save(voice: id, started: Date(), lines: [
+            VoiceLine(role: .you, text: "Synthetic replacement"),
+            VoiceLine(role: .poki, text: "Replacement reply")
+        ], live: false)
+        let replacement = try XCTUnwrap(store.session(id))
+        store.flush()
+        store.flush()
+        XCTAssertEqual(launch().session(id), replacement, "A stale failed deletion must not remove a newly saved session")
+    }
+
+    func testDeletingAnAlreadyMissingFileIsHarmless() throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        _ = try saveEarlier("missing-delete", lines: ["Synthetic conversation"])
+        let store = launch()
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("missing-delete.json"))
+        store.delete("missing-delete")
+        store.flush()
+        XCTAssertNil(launch().session("missing-delete"))
+    }
+
+
+    func testScopedFlushDoesNotRetryAnUnrelatedFailedDelete() throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        let manager = FileManager.default
+        let deleted = folder.appendingPathComponent("delete-unrelated.json")
+        let probe = folder.appendingPathComponent("delete-probe.txt")
+        _ = try saveEarlier("delete-unrelated", lines: ["Synthetic removed conversation"])
+        _ = try saveEarlier("save-requested", lines: ["Synthetic retained conversation"])
+        try Data("probe".utf8).write(to: probe)
+        let store = launch()
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        XCTAssertThrowsError(try manager.removeItem(at: probe))
+        store.delete("delete-unrelated")
+        store.flush()
+        XCTAssertTrue(manager.fileExists(atPath: deleted.path))
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        store.rename("save-requested", to: "Latest requested edit")
+        store.flush(sessionID: "save-requested")
+        XCTAssertTrue(manager.fileExists(atPath: deleted.path), "A scoped flush must not drain unrelated failed deletes")
+        store.flush()
+        XCTAssertFalse(manager.fileExists(atPath: deleted.path))
+        let reopened = launch()
+        XCTAssertNil(reopened.session("delete-unrelated"))
+        XCTAssertEqual(reopened.session("save-requested")?.name, "Latest requested edit")
+    }
+
 }
