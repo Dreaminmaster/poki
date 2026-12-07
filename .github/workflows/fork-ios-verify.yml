@@ -19,11 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: session-delete-scoped-flush-integration
+          - pr: search-759-current-main
             device: iPhone
-            ref: 8b4ad2f33b8577ae9e916dca5d33d9c9c1d8d565
-            tests: 'SessionArchiveTests:25'
-            ui_tests: ''
+            ref: be74c13c2d7c2a9e35fb830488899f2997a2c345
+            tests: 'ConversationSearchTests:18 SessionArchiveTests:22 ChatScrollTests:13'
+            ui_tests: 'testConversationSearchOpensNormalMessageAtExactHit testConversationSearchRevealsSelectedGreetingOnly testNarrowMemorySourceOpensActualTranscriptWithoutReplacingDraft'
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
     runs-on: xcode-27
