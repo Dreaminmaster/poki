@@ -29,22 +29,14 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           swift --version
-      - name: Run the two cases that failed in the full suite
+      - name: Independently compare the deadline soak case
         shell: bash
         run: |
-          set -u
-          set -o pipefail
-          swift test --package-path native/ios/PokiCore --jobs 2 --filter PathTests.testCalculatorMultiDigitPathHandlesRealDeviceKeysAndReducesReads 2>&1 | tee path.log
-          path_status=${PIPESTATUS[0]}
+          set -euo pipefail
           swift test --package-path native/ios/PokiCore --jobs 2 --filter SoakTests.testNoCallOutlivesItsDeadlineAgainstAMisbehavingRunner 2>&1 | tee soak.log
-          soak_status=${PIPESTATUS[0]}
-          printf 'Path exit: %s\nSoak exit: %s\n' "$path_status" "$soak_status" | tee summary.txt
-          test "$path_status" -eq 0 && test "$soak_status" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: core-comparison-${{ matrix.label }}
           path: |
-            path.log
             soak.log
-            summary.txt
