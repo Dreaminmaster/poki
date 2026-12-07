@@ -19,10 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: session-delete-recovery-baseline
+          - pr: session-delete-retry-candidate
             device: iPhone
-            ref: 375013e54a4dbd6338406a2736c869c57c7601d8
-            tests: ''
+            ref: 722fa0465189b3430efcffb24cf4a925fc579590
+            tests: 'SessionArchiveTests:21'
             ui_tests: ''
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
