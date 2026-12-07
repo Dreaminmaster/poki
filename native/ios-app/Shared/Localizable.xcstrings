@@ -1,6 +1,38 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Memory Page Changed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记忆页面已更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記憶頁面已更新"
+          }
+        }
+      }
+    },
+    "This page changed while you were editing. Copy your edits before closing and reopening the page.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此页面在编辑期间已更新。请先复制你的修改，再关闭并重新打开页面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此頁面在編輯期間已更新。請先複製你的修改，再關閉並重新開啟頁面。"
+          }
+        }
+      }
+    },
     "Tap Poki" : {
       "localizations" : {
         "zh-Hans" : {
@@ -9291,6 +9323,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最新截圖"
+          }
+        }
+      }
+    },
+    "Let Poki Hide the Live Activity": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许 Poki 隐藏实时活动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許 Poki 隱藏即時動態"
           }
         }
       }
@@ -28950,6 +28998,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "離開 Wi-⁠Fi 後繼續運作。下次開啟 Poki 時生效。"
+          }
+        }
+      }
+    },
+    "Poki can hide its Live Activity for a screenshot or recording. It returns after the task ends and you reopen Poki. Approvals and hand-offs still appear in notifications.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图或录屏时，Poki 可以隐藏自己的实时活动。任务结束后，重新打开 Poki 即可恢复。审批和交接仍会通过通知提醒。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截圖或錄影時，Poki 可以隱藏自己的即時動態。任務結束後，重新打開 Poki 即可恢復。核准和交接仍會透過通知提醒。"
           }
         }
       }
