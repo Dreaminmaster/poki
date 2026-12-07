@@ -1,4 +1,4 @@
-name: Fork combined backup persistence verification
+name: Fork automatic backup retry comparison
 on:
   push:
     branches: [test/memory-import-durability-20261208]
@@ -13,32 +13,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 37bbfaf180ea05b01f8317a3c62e25263ed2943e
-          fetch-depth: 2
+          ref: b10441716ba21c57ad6fc3dd645929d33c6412b5
           persist-credentials: false
-      - name: Verify exact integrated source
+      - name: Verify exact source
         run: |
-          test "$(git rev-parse HEAD)" = 37bbfaf180ea05b01f8317a3c62e25263ed2943e
-          test "$(git rev-parse HEAD^)" = 63788d6e9dd6b43f9e6a954d9eb312f2070e5d35
+          test "$(git rev-parse HEAD)" = b10441716ba21c57ad6fc3dd645929d33c6412b5
           swift --version
-      - name: Parse changed native sources (syntax only, not iOS typechecking)
-        run: |
-          swiftc -frontend -parse native/ios-app/Poki/Sessions/SessionStore.swift
-          swiftc -frontend -parse native/ios-app/PokiTests/SessionBackupRestoreTests.swift
-      - name: Reproduce pre-fix owner import persistence failure
+      - name: Original startup restore must reproduce failure
         shell: bash
         run: |
           set -euo pipefail
           source=native/ios/PokiCore/Sources/PokiCore/Routines.swift
+          git fetch --depth=1 origin 3aa2318124d2be18ad9d38a749621a74289a1377
           trap 'git restore -- "$source"' EXIT
-          git show 63788d6e9dd6b43f9e6a954d9eb312f2070e5d35:"$source" > "$source"
+          git show 3aa2318124d2be18ad9d38a749621a74289a1377:"$source" > "$source"
           set +e
-          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests.testOwnerImportPersistenceFailureAfterExtrasAllowsRetry 2>&1 | tee baseline.log
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests.testAutomaticRestoredBackupRemainsRetryableAfterPrimaryWriteFailure 2>&1 | tee baseline.log
           result=${PIPESTATUS[0]}
           set -e
           test "$result" -ne 0
-          grep -F "XCTAssertThrowsError failed: did not throw error" baseline.log
-      - name: Test combined core import behavior
+          grep -F "Failed startup restore must not report success" baseline.log
+          grep -F "Failed startup restore must preserve prior memory" baseline.log
+          grep -F "Failed startup restore must not publish a change" baseline.log
+      - name: Verify corrected startup restore and routine regression suite
         shell: bash
         run: |
           set -euo pipefail
@@ -48,7 +45,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: combined-backup-core
+          name: automatic-backup-retry
           path: |
             baseline.log
             fixed.log
