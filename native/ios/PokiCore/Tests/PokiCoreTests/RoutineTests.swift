@@ -305,6 +305,34 @@ final class RoutineTests: XCTestCase {
         XCTAssertTrue(b.brief(for: "anything").contains("Mom is the contact Mama"))
     }
 
+    func testImportWriteFailureLeavesMemoryUnchangedAndCanRetry() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-import-write-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("memory.json")
+        let seed = RoutineStore(url: url)
+        _ = seed.remember("Existing synthetic memory", by: "owner")
+        let originalData = try Data(contentsOf: url)
+        // Start from the persisted representation: ISO8601 drops fractional seconds.
+        let store = RoutineStore(url: url)
+        let original = store.notes
+        XCTAssertEqual(original.map(\.text), ["Existing synthetic memory"])
+        let incoming = RoutineStore(url: nil)
+        _ = incoming.remember("Incoming synthetic memory", by: "owner")
+        let data = try incoming.exportData()
+        // Replace the destination with a directory, without relying on chmod or
+        // the test process's privileges. The original bytes are retained for retry.
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try store.importData(data, by: "import"),
+                             "Import must report primary persistence failure")
+        XCTAssertEqual(store.notes, original, "A failed import must not publish unpersisted memory")
+        try FileManager.default.removeItem(at: url)
+        try originalData.write(to: url)
+        _ = try store.importData(data, by: "import")
+        XCTAssertEqual(Set(store.notes.map(\.text)), ["Existing synthetic memory", "Incoming synthetic memory"])
+        XCTAssertEqual(RoutineStore(url: url).notes, store.notes)
+    }
+
     func testTheBackupCopyIsWrittenAndARestoredOneIsMergedIn() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-routines-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
