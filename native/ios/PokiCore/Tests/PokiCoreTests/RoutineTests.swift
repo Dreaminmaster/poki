@@ -309,10 +309,13 @@ final class RoutineTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-import-write-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("memory.json")
-        let store = RoutineStore(url: url)
-        _ = store.remember("Existing synthetic memory", by: "owner")
-        let original = store.notes
+        let seed = RoutineStore(url: url)
+        _ = seed.remember("Existing synthetic memory", by: "owner")
         let originalData = try Data(contentsOf: url)
+        // Start from the persisted representation: ISO8601 drops fractional seconds.
+        let store = RoutineStore(url: url)
+        let original = store.notes
+        XCTAssertEqual(original.map(\.text), ["Existing synthetic memory"])
         let incoming = RoutineStore(url: nil)
         _ = incoming.remember("Incoming synthetic memory", by: "owner")
         let data = try incoming.exportData()

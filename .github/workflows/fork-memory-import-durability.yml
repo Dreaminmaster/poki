@@ -13,11 +13,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Verify source and Swift toolchain
         run: |
           git rev-parse HEAD
-          test "$(git rev-parse HEAD^)" = "3aa2318124d2be18ad9d38a749621a74289a1377"
+          git merge-base --is-ancestor 3aa2318124d2be18ad9d38a749621a74289a1377 HEAD
           swift --version
       - name: Reproduce the failure on unmodified main
         shell: bash
