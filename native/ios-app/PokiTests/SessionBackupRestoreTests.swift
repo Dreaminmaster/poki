@@ -154,35 +154,53 @@ final class SessionBackupRestoreTests: XCTestCase {
         XCTAssertEqual(reopened.sessions, originalSessions)
     }
 
-    // Characterize existing failure handling, not a guarantee of transactional import.
-    func testOwnerImportReportsSuccessBeforeFailedSessionWriteIsRetried() async throws {
+    func testOwnerImportReportsFailedSessionWriteAndRetriesWithoutDuplicatingMemory() async throws {
         let sessionsFolder = folder.appendingPathComponent("Sessions", isDirectory: true)
         try FileManager.default.createDirectory(at: sessionsFolder, withIntermediateDirectories: false)
         let store = SessionStore(folder: sessionsFolder, defaults: defaults)
         let original = session(live: true)
+        var second = session(live: false)
+        second.id = "unblocked-import"
         let blocked = sessionsFolder.appendingPathComponent(original.id + ".json")
         try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
-        defer {
-            store.flush()
-        }
+        defer { store.flush() }
+
         let source = RoutineStore(url: nil)
+        _ = source.remember("Incoming synthetic memory", by: "owner")
         let encoded = try JSON.parse(String(decoding: backup(original), as: UTF8.self))
-        source.extrasProvider = { ["sessions": .array([encoded])] }
+        let encodedSecond = try JSON.parse(String(decoding: backup(second), as: UTF8.self))
+        source.extrasProvider = { ["sessions": .array([encoded, encodedSecond])] }
         let file = folder.appendingPathComponent("write-failure-owner-backup.json")
         try source.exportData(includeExtras: true).write(to: file)
         let target = RoutineStore(url: nil)
+        _ = target.remember("Existing synthetic memory", by: "owner")
+        let prior = target.notes
         let library = MemoryLibrary(store: target, sessionStore: store)
         await library.importFile(file)
-        XCTAssertTrue(library.message?.contains("saved sessions") == true,
-                      "Characterization: import currently reports success despite the failed session write")
+
+        XCTAssertTrue(library.message?.contains("could not be imported") == true,
+                      "An incomplete session write must not report successful import")
+        XCTAssertEqual(target.notes, prior, "Memory merging must not proceed after the session write fails")
         let restored = try XCTUnwrap(store.session(original.id))
         XCTAssertEqual(restored.outcome, .interrupted)
-        XCTAssertNil(SessionStore(folder: sessionsFolder, defaults: defaults).session(original.id),
-                     "The reported import is not yet durable")
+        let partial = SessionStore(folder: sessionsFolder, defaults: defaults)
+        XCTAssertNil(partial.session(original.id))
+        XCTAssertEqual(partial.session(second.id), second, "A different successful write is not rolled back")
+
         try FileManager.default.removeItem(at: blocked)
-        store.flush(sessionID: original.id)
-        XCTAssertEqual(SessionStore(folder: sessionsFolder, defaults: defaults).session(original.id), restored,
-                       "The merged scoped retry should recover the exact interrupted conversation")
+        await library.importFile(file)
+        XCTAssertTrue(library.message?.contains("saved sessions") == true)
+        let reopened = SessionStore(folder: sessionsFolder, defaults: defaults)
+        XCTAssertEqual(reopened.session(original.id), restored, "Identical backup retry must preserve the task card")
+        XCTAssertEqual(reopened.session(second.id), second)
+        XCTAssertEqual(store.sessions.count, 2)
+        XCTAssertEqual(Set(target.notes.map(\.text)), ["Existing synthetic memory", "Incoming synthetic memory"])
+        XCTAssertEqual(target.notes.count, 2)
+
+        await library.importFile(file)
+        XCTAssertEqual(store.sessions.count, 2)
+        XCTAssertEqual(store.session(original.id), restored)
+        XCTAssertEqual(target.notes.count, 2)
     }
 
     func testCompletedLocalCopyWinsOverOlderLiveBackup() throws {

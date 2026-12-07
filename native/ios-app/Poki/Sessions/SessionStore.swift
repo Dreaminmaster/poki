@@ -961,7 +961,15 @@ final class SessionStore {
         guard let records = value.array else { throw CocoaError(.fileReadCorruptFile) }
         let incoming = try records.map { try Self.decodeBackupSession($0.data()) }
         for session in incoming { mergeRestoredSession(session) }
-        if !incoming.isEmpty { flush() }
+        if !incoming.isEmpty {
+            flush()
+            // A failed write remains retryable in memory, but must not be reported
+            // as a completed import. Re-importing the same backup retries even
+            // when its snapshot is already present and the merge is a no-op.
+            guard !incoming.contains(where: { writeFailures.needsFlush($0.id) }) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }
         return !incoming.isEmpty
     }
 
