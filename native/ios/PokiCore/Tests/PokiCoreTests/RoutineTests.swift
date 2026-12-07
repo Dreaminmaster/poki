@@ -305,6 +305,66 @@ final class RoutineTests: XCTestCase {
         XCTAssertTrue(b.brief(for: "anything").contains("Mom is the contact Mama"))
     }
 
+    func testImportWriteFailureLeavesMemoryUnchangedAndCanRetry() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-import-write-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("memory.json")
+        let seed = RoutineStore(url: url)
+        _ = seed.remember("Existing synthetic memory", by: "owner")
+        let originalData = try Data(contentsOf: url)
+        // Start from the persisted representation: ISO8601 drops fractional seconds.
+        let store = RoutineStore(url: url)
+        let original = store.notes
+        XCTAssertEqual(original.map(\.text), ["Existing synthetic memory"])
+        let incoming = RoutineStore(url: nil)
+        _ = incoming.remember("Incoming synthetic memory", by: "owner")
+        let data = try incoming.exportData()
+        // Replace the destination with a directory, without relying on chmod or
+        // the test process's privileges. The original bytes are retained for retry.
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try store.importData(data, by: "import"),
+                             "Import must report primary persistence failure")
+        XCTAssertEqual(store.notes, original, "A failed import must not publish unpersisted memory")
+        try FileManager.default.removeItem(at: url)
+        try originalData.write(to: url)
+        _ = try store.importData(data, by: "import")
+        XCTAssertEqual(Set(store.notes.map(\.text)), ["Existing synthetic memory", "Incoming synthetic memory"])
+        XCTAssertEqual(RoutineStore(url: url).notes, store.notes)
+    }
+
+    func testOwnerImportPersistenceFailureAfterExtrasAllowsRetry() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-owner-import-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("memory.json")
+        let seed = RoutineStore(url: url)
+        _ = seed.remember("Existing synthetic memory", by: "owner")
+        let bytes = try Data(contentsOf: url)
+        let target = RoutineStore(url: url)
+        let prior = target.notes
+        let source = RoutineStore(url: nil)
+        _ = source.remember("Incoming synthetic memory", by: "owner")
+        source.extrasProvider = { ["synthetic": .string("restored")] }
+        let backup = try source.exportData(includeExtras: true)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        var extrasCalls = 0
+        let restore: ([String: JSON]) throws -> Bool = { extras in
+            XCTAssertEqual(extras["synthetic"]?.string, "restored")
+            extrasCalls += 1
+            return true
+        }
+        XCTAssertThrowsError(try target.importOwnerData(backup, restoreExtras: restore))
+        XCTAssertEqual(extrasCalls, 1, "Extras have already been restored; no cross-store rollback is claimed")
+        XCTAssertEqual(target.notes, prior)
+        try FileManager.default.removeItem(at: url)
+        try bytes.write(to: url)
+        XCTAssertTrue(try target.importOwnerData(backup, restoreExtras: restore).contains("saved sessions"))
+        XCTAssertEqual(extrasCalls, 2)
+        XCTAssertEqual(Set(target.notes.map(\.text)), ["Existing synthetic memory", "Incoming synthetic memory"])
+        XCTAssertEqual(RoutineStore(url: url).notes, target.notes)
+    }
+
     func testTheBackupCopyIsWrittenAndARestoredOneIsMergedIn() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-routines-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
