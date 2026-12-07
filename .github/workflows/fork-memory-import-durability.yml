@@ -1,4 +1,4 @@
-name: Fork Memory import final verification
+name: Fork Core failure baseline comparison
 on:
   push:
     branches: [test/memory-import-durability-20261208]
@@ -7,51 +7,44 @@ on:
 permissions:
   contents: read
 jobs:
-  core:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 2c17ef0249e2854e3dbf9ee039f984e32a2334c0
-          persist-credentials: false
-      - name: Verify exact source
-        run: |
-          test "$(git rev-parse HEAD)" = 2c17ef0249e2854e3dbf9ee039f984e32a2334c0
-          swift --version
-      - name: Full PokiCore suite
-        shell: bash
-        run: |
-          set -euo pipefail
-          swift test --package-path native/ios/PokiCore --jobs 2 2>&1 | tee core.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: memory-import-final-core
-          path: core.log
-  node:
+  compare:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: main
+            ref: 3aa2318124d2be18ad9d38a749621a74289a1377
+          - label: candidate
+            ref: 2c17ef0249e2854e3dbf9ee039f984e32a2334c0
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2c17ef0249e2854e3dbf9ee039f984e32a2334c0
+          ref: ${{ matrix.ref }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Verify exact source and install dependencies
+      - name: Verify exact revision
+        env:
+          EXPECTED_SHA: ${{ matrix.ref }}
         run: |
-          test "$(git rev-parse HEAD)" = 2c17ef0249e2854e3dbf9ee039f984e32a2334c0
-          npm ci
-          npm ci --prefix agent
-      - name: Required repository tests
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          swift --version
+      - name: Run the two cases that failed in the full suite
         shell: bash
         run: |
-          set -euo pipefail
-          npm test 2>&1 | tee node.log
+          set -u
+          set -o pipefail
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter PathTests.testCalculatorMultiDigitPathHandlesRealDeviceKeysAndReducesReads 2>&1 | tee path.log
+          path_status=${PIPESTATUS[0]}
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter SoakTests.testNoCallOutlivesItsDeadlineAgainstAMisbehavingRunner 2>&1 | tee soak.log
+          soak_status=${PIPESTATUS[0]}
+          printf 'Path exit: %s\nSoak exit: %s\n' "$path_status" "$soak_status" | tee summary.txt
+          test "$path_status" -eq 0 && test "$soak_status" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: memory-import-final-node
-          path: node.log
+          name: core-comparison-${{ matrix.label }}
+          path: |
+            path.log
+            soak.log
+            summary.txt
