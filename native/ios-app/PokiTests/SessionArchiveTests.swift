@@ -411,4 +411,57 @@ final class SessionArchiveTests: XCTestCase {
         XCTAssertNil(launch().session("missing-delete"))
     }
 
+    /// A separate SessionStore instance has no in-memory failed-delete set.
+    /// Both launch paths must respect an explicit delete that failed on disk.
+    /// These tests characterize the next durability boundary; they do not
+    /// simulate killing the operating-system process or power loss.
+    private func exerciseFailedDeleteAcrossStoreRecreation(deferred: Bool) async throws {
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        let manager = FileManager.default
+        let id = deferred ? "deferred-delete-reopen" : "immediate-delete-reopen"
+        let target = folder.appendingPathComponent(id + ".json")
+        let probe = folder.appendingPathComponent("reopen-permission-probe.txt")
+        _ = try saveEarlier(id, lines: ["Synthetic removed conversation"])
+        let kept = try saveEarlier("reopen-keep", lines: ["Unrelated conversation"])
+        try Data("probe".utf8).write(to: probe)
+
+        do {
+            let original = launch()
+            try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+            defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+            do {
+                try manager.removeItem(at: probe)
+                XCTFail("Directory permission fault was not enforced")
+                return
+            } catch {
+                XCTAssertTrue(manager.fileExists(atPath: probe.path))
+            }
+            original.delete(id)
+            original.flush()
+            XCTAssertNil(original.session(id))
+            guard manager.fileExists(atPath: target.path) else {
+                XCTFail("Expected original session file to remain after injected deletion failure")
+                return
+            }
+        }
+
+        // Do not flush the original store after permission recovery. Create a
+        // fresh store and defaults instance, like a subsequent application launch.
+        let reopenedDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let reopened = SessionStore(folder: folder, defaults: reopenedDefaults, deferLoad: deferred)
+        await reopened.waitUntilLoaded()
+        XCTAssertNil(reopened.session(id), "A deleted conversation must not reappear in a new store")
+        reopened.flush()
+        XCTAssertFalse(manager.fileExists(atPath: target.path), "A new store must finish the pending deletion")
+        XCTAssertEqual(reopened.session(kept.id), kept)
+    }
+
+    func testFailedDeleteSurvivesImmediateStoreRecreation() async throws {
+        try await exerciseFailedDeleteAcrossStoreRecreation(deferred: false)
+    }
+
+    func testFailedDeleteSurvivesDeferredStoreRecreation() async throws {
+        try await exerciseFailedDeleteAcrossStoreRecreation(deferred: true)
+    }
+
 }
