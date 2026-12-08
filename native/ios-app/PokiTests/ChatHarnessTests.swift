@@ -2524,7 +2524,7 @@ final class ChatHarnessTests: XCTestCase {
                          entries: [ChatEntry(.you(text, delivered: true))], calls: [])
         }
         let choices = sessions.map(\.id)
-        for input in ["-1", "-2", "-1.", "(-1)", "−1", String(Int.min), String(Int.max),
+        for input in ["-1", "-2", "-1.", "(-1)", "−1", "－1", "–1", "—1", "‑1", "- 1", "--1", "1-", String(Int.min), String(Int.max),
                       "99999999999999999999999999", "0", "3"] {
             switch ChatContinuation.resolve(input, current: "new", choices: choices, sessions: sessions) {
             case .clarify(let listed): XCTAssertEqual(listed.map(\.id), choices, input)
