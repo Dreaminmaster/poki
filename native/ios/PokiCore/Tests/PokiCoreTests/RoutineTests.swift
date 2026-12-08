@@ -371,6 +371,36 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(notifications.value, 1)
     }
 
+    func testPendingStartupBackupSurvivesAnInterveningLocalMemorySave() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-pending-restore-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("memory.json")
+        let backupDir = dir.appendingPathComponent("AgentBackup")
+        let backup = backupDir.appendingPathComponent("poki-agent-backup.json")
+        let seed = RoutineStore(url: url, backupDirectory: backupDir)
+        _ = seed.remember("Existing synthetic memory", by: "owner")
+        let original = try Data(contentsOf: url)
+        let target = RoutineStore(url: url, backupDirectory: backupDir)
+        let source = RoutineStore(url: nil)
+        _ = source.remember("Incoming synthetic memory", by: "owner")
+        try source.exportData().write(to: backup)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        XCTAssertNil(target.importRestoredBackup())
+
+        // The primary store becomes writable, but the owner saves a new note
+        // before the next startup restore attempt.
+        try FileManager.default.removeItem(at: url)
+        try original.write(to: url)
+        _ = target.remember("New local synthetic memory", by: "owner")
+        let reopened = RoutineStore(url: url, backupDirectory: backupDir)
+        XCTAssertTrue(reopened.notes.contains { $0.text == "New local synthetic memory" })
+        _ = reopened.importRestoredBackup()
+        XCTAssertEqual(Set(reopened.notes.map(\.text)),
+                       ["Existing synthetic memory", "Incoming synthetic memory", "New local synthetic memory"],
+                       "An intervening local save must not discard an unconsumed external backup")
+    }
+
     func testTheBackupCopyIsWrittenAndARestoredOneIsMergedIn() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-routines-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
