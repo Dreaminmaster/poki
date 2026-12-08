@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a09fdfc48983af16a74867f1a4d2f6ba075c04d0
+          ref: 2064e51241e7e5e192c5bb2a483c2b81103254ce
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -24,7 +24,7 @@ jobs:
           set -euo pipefail
           mkdir -p out
           git rev-parse HEAD | tee out/source-revision.txt
-          test "$(git rev-parse HEAD)" = a09fdfc48983af16a74867f1a4d2f6ba075c04d0
+          test "$(git rev-parse HEAD)" = 2064e51241e7e5e192c5bb2a483c2b81103254ce
           XCODE="$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version | tee out/xcode-version.txt
@@ -39,6 +39,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stable-051-four-fixes-integration
+          name: pr932-exact-head-full-node-macos
           path: out/
           if-no-files-found: error
