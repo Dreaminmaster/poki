@@ -69,6 +69,9 @@ struct ChatEntry: Identifiable, Equatable, Codable {
     /// The item you selected on a result card; nil while it is the one Poki suggested.
     var chosen: String?
     init(_ kind: Kind) { id = UUID(); self.kind = kind }
+    /// A voice transcript is rebuilt from its lines as the call progresses.
+    /// Reuse the line's identity so earlier messages keep their search targets.
+    init(_ kind: Kind, id: UUID) { self.id = id; self.kind = kind }
 
     /// The same delimited owner request for the model, consent evidence and task routing.
     var requestText: String {
@@ -510,6 +513,7 @@ final class ChatModel {
 
     /// Set while `conversationLeft` ends a removed conversation, so its last lines do not save it back.
     private var leavingRemoved = false
+    private var preservingArchiveForClarification = false
 
     private func applyRestoredSession(_ session: SavedSession) {
         userChoseConversation = true
@@ -533,7 +537,7 @@ final class ChatModel {
     /// The conversation as the Sessions list keeps it. Greeting-only conversations are not saved.
     private func persist() {
         guard !isSample, !leavingRemoved, hasUserMessages else { return }
-        store.save(chat: self)
+        store.save(chat: self, preservingArchive: preservingArchiveForClarification)
     }
 
     var savedCalls: [CallRecord] { calls }
@@ -749,6 +753,9 @@ final class ChatModel {
                 resumedTask = session.continuationTask
                 if session.id != sessionID { applyRestoredSession(session) }
             case .clarify(let sessions):
+                // Recording a clarification must not make an archived task eligible to resume.
+                preservingArchiveForClarification = true
+                defer { preservingArchiveForClarification = false }
                 entries.append(ChatEntry(.you(text, delivered: true)))
                 let question = AppLocalization.text(LocalizedStringResource("Which task would you like to continue?"))
                 let explanation: String

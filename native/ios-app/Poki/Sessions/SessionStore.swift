@@ -222,6 +222,11 @@ enum ChatContinuation {
             "continue", "resume", "carry on", "go on", "keep going", "continue the task", "resume the task",
         ]
         if generic.contains(request) {
+            // An explicitly opened archive must not fall through to another task.
+            // Keep archive eligibility unchanged and ask the owner to clarify instead.
+            if sessions.contains(where: { $0.id == current && $0.kind == .poki && $0.archived != nil }) {
+                return .clarify([])
+            }
             if let selected = stopped.first(where: { $0.id == current }) { return .resume(selected) }
             if recent.contains(where: { $0.id == current }) { return .newTask }
             if stopped.count == 1 { return .resume(stopped[0]) }
@@ -260,7 +265,12 @@ final class SessionStore {
     /// An outside agent's session with no call for this long is over (most clients never send DELETE).
     static let agentIdle: TimeInterval = 10 * 60
 
-    private(set) var sessions: [SavedSession] = []
+    /// In-memory invalidation for conversation search, separate from the user's
+    /// conversation timestamps. Includes in-place edits and load/delete/trim paths.
+    private(set) var searchRevision: UInt64 = 0
+    private(set) var sessions: [SavedSession] = [] {
+        didSet { searchRevision &+= 1 }
+    }
     private(set) var isInitialReady = false
     private(set) var isLoaded = false
     /// A conversation that just left the list, archived or deleted. The screen that still shows it
@@ -658,7 +668,7 @@ final class SessionStore {
 
     // MARK: Chats
 
-    func save(chat: ChatModel) {
+    func save(chat: ChatModel, preservingArchive: Bool = false) {
         let saved = self.session(chat.sessionID)
         var session = saved ?? SavedSession(id: chat.sessionID, kind: chat.kind, client: chat.requester, title: chat.title,
                                             started: Date(), updated: Date(), live: false, outcome: nil, entries: [], calls: [])
@@ -669,8 +679,11 @@ final class SessionStore {
         if let name = pendingNames.removeValue(forKey: chat.sessionID) { session.autoName = name }
         // Opening a conversation hands the same lines back: only a new line gives the row a new time
         // and moves it up the list. (It used to jump to the top, marked "now", each time it was opened.)
-        // A new line in an archived conversation brings it back to the list.
-        if changed { session.updated = Date(); session.archived = nil }
+        // A new line brings an archive back to the list, except a routing clarification.
+        if changed {
+            session.updated = Date()
+            if !preservingArchive { session.archived = nil }
+        }
         session.live = chat.running
         guard session != saved else { return }
         put(session)
@@ -762,10 +775,10 @@ final class SessionStore {
         return [time] + lines.map { line in
             var entry: ChatEntry
             switch line.role {
-            case .you: entry = ChatEntry(.you(line.text, delivered: true))
-            case .poki: entry = ChatEntry(.poki(line.text))
-            case .tool: entry = ChatEntry(.step(line.text, ok: true))
-            case .note: entry = ChatEntry(.note(.problem(line.text)))
+            case .you: entry = ChatEntry(.you(line.text, delivered: true), id: line.id)
+            case .poki: entry = ChatEntry(.poki(line.text), id: line.id)
+            case .tool: entry = ChatEntry(.step(line.text, ok: true), id: line.id)
+            case .note: entry = ChatEntry(.note(.problem(line.text)), id: line.id)
             }
             entry.at = line.at
             return entry
