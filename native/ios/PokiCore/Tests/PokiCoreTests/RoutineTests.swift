@@ -481,6 +481,35 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(Set(copy.notes.map(\.text)), Set(store.notes.map(\.text)))
     }
 
+    func testLocalTaskMemoryCommitBeforeStartupRestorePreservesExternalBackup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-startup-order-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("memory.json")
+        let backupDir = dir.appendingPathComponent("AgentBackup")
+        let backup = backupDir.appendingPathComponent("poki-agent-backup.json")
+        let seed = RoutineStore(url: url, backupDirectory: backupDir)
+        _ = seed.remember("Existing synthetic memory", by: "owner")
+        let external = RoutineStore(url: nil)
+        _ = external.remember("External synthetic memory", by: "owner")
+        let pending = try external.exportData()
+        try pending.write(to: backup)
+        let store = RoutineStore(url: url, backupDirectory: backupDir)
+
+        // Startup schedules restore separately; a task can commit memory first.
+        let write = TaskMemoryWrite(arguments: "{}", optional: false)
+        let unsaved = store.saveTaskMemories([write]) { staged, _ in
+            staged.remember("Completed task synthetic memory", by: "owner") != nil
+        }
+        XCTAssertTrue(unsaved.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: backup), pending,
+                       "A task memory commit before startup restore must preserve the external backup")
+        XCTAssertTrue(RoutineStore(url: url).notes.contains { $0.text == "Completed task synthetic memory" })
+        XCTAssertNotNil(store.importRestoredBackup())
+        XCTAssertEqual(Set(store.notes.map(\.text)),
+                       ["Existing synthetic memory", "External synthetic memory", "Completed task synthetic memory"])
+        XCTAssertEqual(RoutineStore(url: url, backupDirectory: backupDir).notes, store.notes)
+    }
+
     func testTheBackupCopyIsWrittenAndARestoredOneIsMergedIn() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-routines-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
