@@ -401,6 +401,39 @@ final class RoutineTests: XCTestCase {
                        "An intervening local save must not discard an unconsumed external backup")
     }
 
+    func testOrdinaryImportsCannotConsumePendingExternalBackup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-pending-import-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("memory.json")
+        let backupDir = dir.appendingPathComponent("AgentBackup")
+        let backup = backupDir.appendingPathComponent("poki-agent-backup.json")
+        let marker = backupDir.appendingPathComponent(".last-written")
+        let store = RoutineStore(url: url, backupDirectory: backupDir)
+        _ = store.remember("Existing synthetic memory", by: "owner")
+        let priorMarker = try Data(contentsOf: marker)
+        let external = RoutineStore(url: nil)
+        _ = external.remember("External synthetic memory", by: "owner")
+        let incoming = try external.exportData()
+        try incoming.write(to: backup)
+
+        let other = RoutineStore(url: nil)
+        _ = other.remember("Separate imported memory", by: "owner")
+        _ = try store.importData(other.exportData(), by: "restore")
+        XCTAssertEqual(try Data(contentsOf: backup), incoming)
+        XCTAssertEqual(try Data(contentsOf: marker), priorMarker)
+        XCTAssertTrue(store.notes.contains { $0.text == "Separate imported memory" })
+
+        XCTAssertNotNil(store.importRestoredBackup())
+        XCTAssertEqual(Set(store.notes.map(\.text)),
+                       ["Existing synthetic memory", "External synthetic memory", "Separate imported memory"])
+        XCTAssertNil(store.importRestoredBackup())
+        _ = store.remember("Later local memory", by: "owner")
+        let copy = RoutineStore(url: nil)
+        _ = try copy.importData(Data(contentsOf: backup), by: "owner")
+        XCTAssertEqual(Set(copy.notes.map(\.text)), Set(store.notes.map(\.text)),
+                       "Normal backup refresh must resume after successful external import")
+    }
+
     func testTheBackupCopyIsWrittenAndARestoredOneIsMergedIn() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-routines-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
