@@ -525,7 +525,6 @@ final class ModelShortNameTests: XCTestCase {
         let sheetWindow = try show(
             ComposerTaskSettings(
                 kind: .model,
-                approvalIconSize: 22,
                 previewSelection: .constant(nil),
                 openModelSetup: {}
             )
