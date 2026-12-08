@@ -507,7 +507,10 @@ final class RoutineTests: XCTestCase {
         XCTAssertNotNil(store.importRestoredBackup())
         XCTAssertEqual(Set(store.notes.map(\.text)),
                        ["Existing synthetic memory", "External synthetic memory", "Completed task synthetic memory"])
-        XCTAssertEqual(RoutineStore(url: url, backupDirectory: backupDir).notes, store.notes)
+        // ISO8601 persistence rounds the freshly committed note to whole seconds.
+        // Compare every field at the actual storage precision, not just the text.
+        let expected = try RoutineStore.decoder.decode([MemoryNote].self, from: RoutineStore.encoder.encode(store.notes))
+        XCTAssertEqual(RoutineStore(url: url, backupDirectory: backupDir).notes, expected)
     }
 
     func testTheBackupCopyIsWrittenAndARestoredOneIsMergedIn() throws {
