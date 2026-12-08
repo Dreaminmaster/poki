@@ -13,11 +13,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d0ad1d1e2e534e274767b5393ae0577d754ce255
+          ref: 99030c301181d2adcfb5c781c1a955edbd19b19c
           persist-credentials: false
       - name: Verify exact revision
         run: |
-          test "$(git rev-parse HEAD)" = d0ad1d1e2e534e274767b5393ae0577d754ce255
+          test "$(git rev-parse HEAD)" = 99030c301181d2adcfb5c781c1a955edbd19b19c
           swift --version
       - name: Reproduce task commit before deferred startup restore without follow-up fix
         shell: bash
