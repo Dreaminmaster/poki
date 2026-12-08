@@ -1,0 +1,32 @@
+name: Fork current-main calculator regression control
+on:
+  push:
+    branches: [ci/search-consistency]
+    paths: [.github/workflows/fork-current-main-path-control.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f2ad2cce6f467edf19a46c45894c8e21de293fbc
+          persist-credentials: false
+      - name: Verify unchanged upstream source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = f2ad2cce6f467edf19a46c45894c8e21de293fbc
+          swift --version
+      - name: Run calculator read-count control without PR 929
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter PathTests.testCalculatorMultiDigitPathHandlesRealDeviceKeysAndReducesReads 2>&1 | tee control.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unchanged-main-path-control
+          path: control.log
