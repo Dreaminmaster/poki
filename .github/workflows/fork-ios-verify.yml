@@ -21,7 +21,7 @@ jobs:
         include:
           - pr: current-main-backup-restore
             device: iPhone
-            ref: ee7034409d12baf6c2bcd93a74850a6b743f524c
+            ref: 1aaa311e1c27b9b17e449f500b9cd72caa1b163c
             tests: 'SessionBackupRestoreTests:9 SessionArchiveTests:22 ArchivedContinuationTests:3 ChatHarnessTests/testOwnerBackupFileImportWaitsForManualContinuation:1 MemoryImportFeedbackTests/testImportFailureIsVisibleOnEmptyAndSearchPages:1'
             ui_tests: ''
             expected_baseline: false
