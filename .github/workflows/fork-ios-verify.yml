@@ -19,10 +19,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: backup-808-current-main
+          - pr: combined-backup-persistence
             device: iPhone
-            ref: 54ddfadba45924a170204ac9ac555b057b92af9c
-            tests: 'SessionBackupRestoreTests:8 SessionArchiveTests:20 ChatHarnessTests/testOwnerBackupFileImportWaitsForManualContinuation:1'
+            ref: 37bbfaf180ea05b01f8317a3c62e25263ed2943e
+            tests: 'SessionBackupRestoreTests:9 SessionArchiveTests:20 ChatHarnessTests/testOwnerBackupFileImportWaitsForManualContinuation:1'
+            ui_tests: ''
+            expected_baseline: false
+          - pr: 932
+            device: iPhone
+            ref: 2064e51241e7e5e192c5bb2a483c2b81103254ce
+            tests: 'ChatHarnessTests/testContinuationPickerRejectsInvalidSignedAndOverflowingChoices:1 ChatHarnessTests/testTimeQualifiedContinuationRequiresTheOwnersChoice:1 ChatHarnessTests/testUnknownContinuationAsksBeforeStartingTheModel:1 ChatHarnessTests/testAmbiguousContinuationWaitsForTheOwnersChoice:1'
             ui_tests: ''
             expected_baseline: false
     name: PR ${{ matrix.pr }} (${{ matrix.device }})
