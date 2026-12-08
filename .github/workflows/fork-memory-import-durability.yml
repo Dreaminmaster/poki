@@ -1,4 +1,4 @@
-name: Fork pending backup edge cases
+name: Fork startup order backup preservation
 on:
   push:
     branches: [test/memory-import-durability-20261208]
@@ -7,26 +7,43 @@ on:
 permissions:
   contents: read
 jobs:
-  core:
+  compare:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1988203b79e1db35a894b06d0c8aef7b48add435
+          ref: d0ad1d1e2e534e274767b5393ae0577d754ce255
           persist-credentials: false
-      - name: Verify exact source
+      - name: Verify exact revision
         run: |
-          test "$(git rev-parse HEAD)" = 1988203b79e1db35a894b06d0c8aef7b48add435
+          test "$(git rev-parse HEAD)" = d0ad1d1e2e534e274767b5393ae0577d754ce255
           swift --version
-      - name: Verify routine suite including unreadable and incompatible backups
+      - name: Reproduce task commit before deferred startup restore without follow-up fix
         shell: bash
         run: |
           set -euo pipefail
+          source=native/ios/PokiCore/Sources/PokiCore/Routines.swift
+          git fetch --depth=1 origin b10441716ba21c57ad6fc3dd645929d33c6412b5
+          trap 'git restore -- "$source"' EXIT
+          git show b10441716ba21c57ad6fc3dd645929d33c6412b5:"$source" > "$source"
+          set +e
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests.testLocalTaskMemoryCommitBeforeStartupRestorePreservesExternalBackup 2>&1 | tee baseline.log
+          result=${PIPESTATUS[0]}
+          set -e
+          test "$result" -ne 0
+          grep -F "A task memory commit before startup restore must preserve the external backup" baseline.log
+      - name: Verify complete routine suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code
           swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests 2>&1 | tee fixed.log
-          grep -F "Executed 32 tests, with 0 failures" fixed.log
+          grep -F "Executed 33 tests, with 0 failures" fixed.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pending-backup-edge-cases
-          path: fixed.log
+          name: startup-order-comparison
+          path: |
+            baseline.log
+            fixed.log
