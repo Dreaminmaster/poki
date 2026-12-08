@@ -1,4 +1,4 @@
-name: Fork voice bridge log privacy comparison
+name: Fork macOS full suite with independent fixes
 on:
   push:
     branches: [ci/search-consistency]
@@ -8,44 +8,37 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: xcode-27
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: bb47f27189f4310e495335996386c282b9e11031
-          fetch-depth: 2
+          ref: 8e8f95fb9d5e583c54584d5a1038ba0c698d7b0a
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Verify revision and install dependencies
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = bb47f27189f4310e495335996386c282b9e11031
-          npm ci
-          mkdir -p out
-      - name: Verify main reproduces raw query log exposure
+      - name: Verify exact integration revision and install dependencies
         shell: bash
         run: |
           set -euo pipefail
-          source=bin/voice-bridge.mjs
-          trap 'git restore -- "$source"' EXIT
-          git show 3aa2318124d2be18ad9d38a749621a74289a1377:"$source" > "$source"
-          set +e
-          node --test --test-name-pattern='voice bridge startup logs record version' test/voice-bridge.test.mjs 2>&1 | tee out/baseline.log
-          result=${PIPESTATUS[0]}
-          set -e
-          test "$result" -ne 0
-          grep -F "assert.ok(!JSON.stringify(okBridge.events).includes('QUERY_SENTINEL_OK'))" out/baseline.log
-      - name: Verify fixed startup logs
+          mkdir -p out
+          git rev-parse HEAD | tee out/source-revision.txt
+          test "$(git rev-parse HEAD)" = 8e8f95fb9d5e583c54584d5a1038ba0c698d7b0a
+          XCODE="$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version | tee out/xcode-version.txt
+          node --version | tee out/node-version.txt
+          npm ci
+          npm ci --prefix agent
+      - name: Full repository suite without excluding tests
+        shell: bash
         run: |
           set -euo pipefail
-          git diff --exit-code
-          node --test --test-name-pattern='voice bridge startup logs record version' test/voice-bridge.test.mjs 2>&1 | tee out/candidate.log
-          node --test test/voice-bridge.test.mjs 2>&1 | tee out/voice-bridge.log
+          npm test 2>&1 | tee out/full-node.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: voice-bridge-log-privacy-comparison
+          name: pr932-pr767-pr933-macos-integration
           path: out/
+          if-no-files-found: error
