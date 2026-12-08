@@ -1,4 +1,4 @@
-name: Fork pending backup preservation reproduction
+name: Fork pending backup preservation comparison
 on:
   push:
     branches: [test/memory-import-durability-20261208]
@@ -7,25 +7,44 @@ on:
 permissions:
   contents: read
 jobs:
-  reproduce:
+  compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b66a8bcd38127c7768cc95e87f516e10fd08b3bb
+          ref: dce91edb2298a5081b5f578b9baf14518cf89018
+          fetch-depth: 2
           persist-credentials: false
       - name: Verify exact source
         run: |
-          test "$(git rev-parse HEAD)" = b66a8bcd38127c7768cc95e87f516e10fd08b3bb
+          test "$(git rev-parse HEAD)" = dce91edb2298a5081b5f578b9baf14518cf89018
+          test "$(git rev-parse HEAD^)" = b66a8bcd38127c7768cc95e87f516e10fd08b3bb
           swift --version
-      - name: Run pending external backup regression
+      - name: Reproduce pending restore loss without follow-up fix
         shell: bash
         run: |
           set -euo pipefail
-          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests.testPendingStartupBackupSurvivesAnInterveningLocalMemorySave 2>&1 | tee reproduction.log
+          source=native/ios/PokiCore/Sources/PokiCore/Routines.swift
+          trap 'git restore -- "$source"' EXIT
+          git show b66a8bcd38127c7768cc95e87f516e10fd08b3bb:"$source" > "$source"
+          set +e
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests.testPendingStartupBackupSurvivesAnInterveningLocalMemorySave 2>&1 | tee baseline.log
+          result=${PIPESTATUS[0]}
+          set -e
+          test "$result" -ne 0
+          grep -F "An intervening local save must not discard an unconsumed external backup" baseline.log
+      - name: Verify all routine tests with follow-up fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests 2>&1 | tee fixed.log
+          grep -F "Executed 30 tests, with 0 failures" fixed.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pending-backup-reproduction
-          path: reproduction.log
+          name: pending-backup-comparison
+          path: |
+            baseline.log
+            fixed.log
