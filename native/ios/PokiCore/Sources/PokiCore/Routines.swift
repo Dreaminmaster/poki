@@ -654,7 +654,7 @@ public final class SkillStore: @unchecked Sendable {
     /// Notified after every change (the app's Memory page).
     public var onChange: (@Sendable () -> Void)?
 
-    private func persist(_ snapshot: MemoryFile) throws {
+    private func persist(_ snapshot: MemoryFile, replacingRestoredBackup: Data? = nil) throws {
         if let url {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             var diskSnapshot = snapshot
@@ -664,7 +664,17 @@ public final class SkillStore: @unchecked Sendable {
         if let backupDirectory, let data = try? Self.backupData(snapshot) {
             try? FileManager.default.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
             let target = backupDirectory.appendingPathComponent(Self.backupName)
-            try? data.write(to: target, options: .atomic)
+            // An external restore may be waiting for a retry. Ordinary saves must
+            // not overwrite it; only a successful import of those exact bytes may.
+            do {
+                let existing = try Data(contentsOf: target)
+                guard Self.hash(existing) == lastBackupHash || existing == replacingRestoredBackup else { return }
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                // No existing backup to preserve.
+            } catch {
+                return // Do not overwrite a backup that could not be read.
+            }
+            do { try data.write(to: target, options: .atomic) } catch { return }
             let hash = Self.hash(data)
             lastBackupHash = hash
             try? hash.write(to: backupDirectory.appendingPathComponent(".last-written"), atomically: true, encoding: .utf8)
@@ -710,7 +720,7 @@ public final class SkillStore: @unchecked Sendable {
             return data
         }
         guard let data = restored else { return nil }
-        return try? importData(data, by: "restore")
+        return try? importData(data, by: "restore", replacingRestoredBackup: data)
     }
 
     // MARK: Reading
@@ -969,6 +979,10 @@ public final class SkillStore: @unchecked Sendable {
     /// notes are added unless the same text is there. Accepts both v1 and v2 backups.
     @discardableResult
     public func importData(_ data: Data, by: String) throws -> String {
+        try importData(data, by: by, replacingRestoredBackup: nil)
+    }
+
+    private func importData(_ data: Data, by: String, replacingRestoredBackup: Data?) throws -> String {
         var incoming: MemoryFile
         do { incoming = try Self.decoder.decode(MemoryFile.self, from: data) }
         catch { throw ImportError("not a Poki agent backup: \(error)") }
@@ -997,7 +1011,7 @@ public final class SkillStore: @unchecked Sendable {
                 f.notes.append(n); notes += 1
             }
             Self.trim(&f.notes, to: Self.maxNotes, keeping: \.isLocked)
-            try persist(f)
+            try persist(f, replacingRestoredBackup: replacingRestoredBackup)
             current = f
         }
         onChange?()
