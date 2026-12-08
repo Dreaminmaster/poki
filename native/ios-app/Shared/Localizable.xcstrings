@@ -11974,6 +11974,54 @@
         }
       }
     },
+    "iOS blocked plain HTTP to this address. Use the server’s HTTPS address." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 已阻止对此地址的明文 HTTP 连接。请使用服务器的 HTTPS 地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 已封鎖對此位址的明文 HTTP 連線。請使用伺服器的 HTTPS 位址。"
+          }
+        }
+      }
+    },
+    "Poki couldn’t establish a secure connection. Use the hostname on the server’s certificate and check that iOS trusts it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poki 无法建立安全连接。请使用服务器证书上的主机名，并确认 iOS 信任该证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poki 無法建立安全連線。請使用伺服器憑證上的主機名稱，並確認 iOS 信任該憑證。"
+          }
+        }
+      }
+    },
+    "Check the server address and port. If you use Tailscale, make sure it’s connected on this iPhone. Starting Poki’s local VPN can disconnect it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查服务器地址和端口。如果使用 Tailscale，请确认这台 iPhone 已连接 Tailscale。启动 Poki 的本地 VPN 可能会断开 Tailscale。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查伺服器位址和連接埠。如果使用 Tailscale，請確認這部 iPhone 已連線至 Tailscale。啟動 Poki 的本機 VPN 可能會中斷 Tailscale 連線。"
+          }
+        }
+      }
+    },
     "Poki can’t reach this address. Check the address and the network." : {
       "localizations" : {
         "en" : {
@@ -41726,6 +41774,102 @@
         }
       }
     },
+    "In Configuration Center, tap the info button next to the active configuration." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在配置中心，轻点当前配置旁的信息按钮。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在設定中心，點一下目前設定旁的資訊按鈕。"
+          }
+        }
+      }
+    },
+    "In Inbound, tap Loopback Address. TestFlight 1.0.20 (237) opens the setting directly." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开入站，轻点「回环地址」。TestFlight 1.0.20 (237) 会直接打开该设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟入站，點一下「環回位址」。TestFlight 1.0.20 (237) 會直接開啟該設定。"
+          }
+        }
+      }
+    },
+    "If the row opens VPN & Routing, go to Advanced > Tunnel Address > Loopback Address." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果该项目打开「VPN 与路由」，请进入「高级 › 隧道地址 › 回环地址」。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果該項目開啟「VPN 與路由」，請前往「進階 › 通道位址 › 環回位址」。"
+          }
+        }
+      }
+    },
+    "Select Override, add 10.7.0.1, and tap Save." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择「覆盖」，添加 10.7.0.1，然后轻点「保存」。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇「覆寫」，加入 10.7.0.1，再點一下「儲存」。"
+          }
+        }
+      }
+    },
+    "Reconnect Clash and retry Local Connection in Poki." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新连接 Clash，然后在 Poki 中重试本地连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新連線 Clash，再到 Poki 重試本機連線。"
+          }
+        }
+      }
+    },
+    "You can also edit the source YAML. Copy the snippet below and merge the address into the existing tun section or loopback-address list. Override Range / Coverage controls TUN routes." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以编辑源 YAML。复制下方片段，并将地址合并到现有 tun 段或 loopback-address 列表中。「覆盖范围」控制 TUN 路由。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以編輯來源 YAML。複製下方片段，並將位址合併到現有 tun 區段或 loopback-address 清單中。「覆寫範圍」控制 TUN 路由。"
+          }
+        }
+      }
+    },
     "Tap Copy below." : {
       "localizations" : {
         "zh-Hans" : {
@@ -44517,6 +44661,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聊天和決定"
+          }
+        }
+      }
+    },
+    "Chat and voice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天和语音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天和語音"
           }
         }
       }
@@ -48460,19 +48621,19 @@
         }
       }
     },
-    "Chat and decisions work with every provider. Voice needs ChatGPT, an OpenAI API key or a custom endpoint with the Realtime API. Add as many custom endpoints as you like. Local is always there." : {
+    "Chat works with every provider. Decisions work with the built-in providers. Voice needs ChatGPT, an OpenAI API key or a custom endpoint with the Realtime API. Add as many custom endpoints as you like. Local is always there." : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每个提供商都可用于聊天和决定。语音需要 ChatGPT、OpenAI API 密钥，或支持 Realtime API 的自定端点。自定端点可以添加任意多个。本地始终都在。"
+            "value" : "每个提供商都可用于聊天。内置提供商可用于决定。语音需要 ChatGPT、OpenAI API 密钥，或支持 Realtime API 的自定端点。自定端点可以添加任意多个。本地始终都在。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每個供應商都可用於聊天和決定。語音需要 ChatGPT、OpenAI API 金鑰，或支援 Realtime API 的自訂端點。自訂端點可以新增任意多個。本機始終都在。"
+            "value" : "每個供應商都可用於聊天。內建供應商可用於決定。語音需要 ChatGPT、OpenAI API 金鑰，或支援 Realtime API 的自訂端點。自訂端點可以新增任意多個。本機始終都在。"
           }
         }
       }

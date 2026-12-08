@@ -261,6 +261,9 @@ struct ChatView: View {
             }
             .animation(TalkMotion.glow, value: voice.talkState)
         }
+        #if DEBUG
+        .overlay(alignment: .top) { ComposerDraftCleanupControl() }
+        #endif
         // The bear says hi as a talk begins.
         .onChange(of: voice.isOn) { _, on in if on { pokes += 1 } }
         .onChange(of: writing) { _, focused in if focused { model.prepareForTask() } }
@@ -795,6 +798,13 @@ struct ChatTranscript<Footer: View>: View {
 
     @State private var position = ScrollPosition(idType: UUID.self)
     @State private var follow = ChatFollow.newest
+    @State private var visibleSearchEntries: Set<UUID> = []
+    @State private var finishedSearchJump: UUID?
+
+    private var seekingSearchEntry: Bool {
+        guard let jump else { return false }
+        return finishedSearchJump != jump.requestID
+    }
 
     private var tracksScroll: Bool { !entries.isEmpty || typing || canRetry || live || Footer.self != EmptyView.self }
 
@@ -857,10 +867,16 @@ struct ChatTranscript<Footer: View>: View {
         // nothing moves under you (ESP-468). The bottom anchor alone did neither: a new conversation,
         // still shorter than the screen, stayed at its top while the keyboard and the approval card
         // covered its task card, and a reader further up was dragged down by every reply.
-        .defaultScrollAnchor(tracksScroll && follow != .reading ? .bottom : nil, for: .sizeChanges)
+        .defaultScrollAnchor(tracksScroll && follow != .reading && !seekingSearchEntry ? .bottom : nil, for: .sizeChanges)
+        .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.1) { ids in
+            visibleSearchEntries = Set(ids)
+        }
         .onScrollGeometryChange(for: ChatFollow.Frame.self, of: ChatFollow.Frame.init) { old, new in
             scrollGeometry.frame = new
-            guard tracksScroll else { return }
+            // The keyboard and navigation transition can resize the transcript
+            // while an exact-message jump is still settling. Do not follow the
+            // bottom in competition with that one-shot request.
+            guard tracksScroll, !seekingSearchEntry else { return }
             let next = follow.after(old, new)
             follow = next.follow
             if next.scroll { scrollToBottom(in: new) }
@@ -868,19 +884,41 @@ struct ChatTranscript<Footer: View>: View {
         // Your finger stops the chat on its way down to the newest: from there on you are reading.
         .onScrollPhaseChange { _, phase, context in
             guard tracksScroll else { return }
+            if phase == .interacting, seekingSearchEntry, let jump {
+                // Once the reader takes over, never fight their gesture.
+                finishedSearchJump = jump.requestID
+                follow = .reading
+                return
+            }
             if phase == .interacting, follow == .reaching, !ChatFollow.Frame(context.geometry).atEnd { follow = .reading }
         }
         .task(id: jump) {
             // Only read the exact saved entry; never create or send a new action.
             guard let jump, entries.contains(where: { $0.id == jump.entryID }) else { return }
             await Task.yield()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, finishedSearchJump != jump.requestID else { return }
             follow = .reading
-            position.scrollTo(id: jump.entryID, anchor: .center)
-            onSearchJumpApplied(jump.requestID)
+            // SwiftUI can accept scrollTo before the new transcript is laid out.
+            // Confirm the real target enters the viewport before acknowledging
+            // the jump, with bounded retries only during the transition.
+            for _ in 0..<12 {
+                guard !Task.isCancelled, finishedSearchJump != jump.requestID else { return }
+                position.scrollTo(id: jump.entryID, anchor: .center)
+                do { try await Task.sleep(for: .milliseconds(125)) }
+                catch { return }
+                guard !Task.isCancelled, finishedSearchJump != jump.requestID else { return }
+                if visibleSearchEntries.contains(jump.entryID) {
+                    finishedSearchJump = jump.requestID
+                    onSearchJumpApplied(jump.requestID)
+                    return
+                }
+            }
+            // Leave the request unacknowledged if the target never appeared.
+            // Stop retrying so normal reading and subsequent sends still work.
+            finishedSearchJump = jump.requestID
         }
         .onChange(of: layout.lastSent) { _, sent in
-            if sent != nil { toNewest(animated: false) }
+            if sent != nil, !seekingSearchEntry { toNewest(animated: false) }
         }
         // Reserve the scroll-to-bottom button's height in the bottom bar while reading back so it
         // never sits over a result card's action button.
@@ -1502,7 +1540,7 @@ struct ComposerInputView: View {
     /// Settings, where the OpenAI key that Talk with Poki needs is added (or Live Voice turned on).
     var openVoiceKey: () -> Void = {}
     var openModel: () -> Void = {}
-    @State private var taskSettings: ComposerTaskSettings.Kind?
+    @State private var taskSettings = ComposerTaskSettings.Kind.simulatorPreview
     @State private var modelPreviewSelection = ComposerTaskSettings.ModelSelection.simulatorPreview
     @State private var resumeEditing: Bool = false
     @State private var showModelSetupAfterDismiss = false
@@ -1564,8 +1602,6 @@ struct ComposerInputView: View {
     @ScaledMetric(relativeTo: .body) private var fieldHeight = 112.0
 
     private var buttonDiameter: CGFloat { min(56, max(36, scaledButtonDiameter)) }
-    /// The approval icons in the model sheet, as large as the composer's glyphs.
-    private var shortcutGlyphSide: CGFloat { buttonHitSide / 2 }
     private var buttonHitSide: CGFloat { max(44, buttonDiameter) }
     private var controlInset: CGFloat { min(8, max(4, scaledControlInset)) }
     private var controlSpacing: CGFloat { min(12, max(6, scaledControlSpacing)) }
@@ -1704,8 +1740,7 @@ struct ComposerInputView: View {
             .coordinateSpace(.named("composer"))
             .animation(.snappy(duration: 0.22), value: mentions.query == nil)
             .sheet(item: $taskSettings, onDismiss: finishTaskSettings) { kind in
-                ComposerTaskSettings(kind: kind, approvalIconSize: shortcutGlyphSide,
-                                     previewSelection: $modelPreviewSelection) {
+                ComposerTaskSettings(kind: kind, previewSelection: $modelPreviewSelection) {
                     showModelSetupAfterDismiss = true
                     resumeEditing = false
                     taskSettings = nil
@@ -1813,12 +1848,14 @@ struct ComposerInputView: View {
             )
         }
         .onChange(of: conversationID) {
+            sent = nil
             resumeEditing = false
             taskSettings = nil
             withAnimation(.snappy) { attachmentDraft.reset() }
             problem = nil
         }
         .onChange(of: restarts) {
+            sent = nil
             resumeEditing = false
             taskSettings = nil
             let hadDraft = !input.isEmpty || !attachments.isEmpty
@@ -2251,8 +2288,15 @@ struct ComposerInputView: View {
         sent = (text, Date())
         input = ""
         // Once more after the keyboard has settled, for a commit that arrives in pieces.
+        // A new conversation or another send owns a different draft by then.
+        let generation = attachmentDraft.generation
         Task { @MainActor in
+            #if DEBUG
+            await ComposerDraftUITestFixture.cleanup.wait()
+            defer { ComposerDraftUITestFixture.cleanup.finished = true }
+            #endif
             try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, attachmentDraft.generation == generation else { return }
             if input == text { input = "" }
         }
     }
