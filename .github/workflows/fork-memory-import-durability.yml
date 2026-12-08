@@ -1,4 +1,4 @@
-name: Fork startup order backup preservation
+name: Fork continuation number routing comparison
 on:
   push:
     branches: [test/memory-import-durability-20261208]
@@ -7,43 +7,89 @@ on:
 permissions:
   contents: read
 jobs:
-  compare:
+  routing:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 99030c301181d2adcfb5c781c1a955edbd19b19c
+          ref: 2064e51241e7e5e192c5bb2a483c2b81103254ce
+          fetch-depth: 3
           persist-credentials: false
-      - name: Verify exact revision
+      - name: Verify revision and parse actual iOS files
         run: |
-          test "$(git rev-parse HEAD)" = 99030c301181d2adcfb5c781c1a955edbd19b19c
+          test "$(git rev-parse HEAD)" = 2064e51241e7e5e192c5bb2a483c2b81103254ce
           swift --version
-      - name: Reproduce task commit before deferred startup restore without follow-up fix
+          swiftc -frontend -parse native/ios-app/Poki/Sessions/SessionStore.swift
+          swiftc -frontend -parse native/ios-app/PokiTests/ChatHarnessTests.swift
+      - name: Extract exact routing code and regression test with minimal session stubs
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess
+          source = "native/ios-app/Poki/Sessions/SessionStore.swift"
+          tests = pathlib.Path("native/ios-app/PokiTests/ChatHarnessTests.swift").read_text()
+          start = tests.index("    func testContinuationPickerRejectsInvalidSignedAndOverflowingChoices()")
+          end = tests.index("    func testTimeQualifiedContinuationRequiresTheOwnersChoice()", start)
+          test = tests[start:end]
+          prefix = """import Foundation
+          import XCTest
+          enum SessionKind { case poki, handoff }
+          enum SessionOutcome { case done, stopped, interrupted }
+          struct ChatEntry {
+              enum Kind { case you(String, delivered: Bool) }
+              let kind: Kind
+              var continuedTask: String? = nil
+              init(_ kind: Kind) { self.kind = kind }
+          }
+          struct SavedSession {
+              let id: String
+              let kind: SessionKind
+              let client: String?
+              let title: String
+              let started: Date
+              let updated: Date
+              let live: Bool
+              let outcome: SessionOutcome?
+              let entries: [ChatEntry]
+              let calls: [String]
+              var archived: Date? = nil
+          """
+          for label, revision in [("baseline", "3aa2318124d2be18ad9d38a749621a74289a1377"), ("candidate", "2064e51241e7e5e192c5bb2a483c2b81103254ce")]:
+              data = subprocess.check_output(["git", "show", revision + ":" + source], text=True)
+              task_start = data.index("    var continuationTask: String? {")
+              task_end = data.index("    /// A saved conversation can contain", task_start)
+              enum_start = data.index("enum ChatContinuation {")
+              enum_end = data.index("/// The saved sessions, newest first", enum_start)
+              program = prefix + data[task_start:task_end] + "}\n" + data[enum_start:enum_end]
+              program += "final class RoutingTests: XCTestCase {\n" + test + "}\n"
+              program += 'XCTMain([testCase([("testContinuationPickerRejectsInvalidSignedAndOverflowingChoices", RoutingTests.testContinuationPickerRejectsInvalidSignedAndOverflowingChoices)])])\n'
+              pathlib.Path(label + ".swift").write_text(program)
+          PY
+      - name: Baseline must fail actual invalid-choice assertions
         shell: bash
         run: |
           set -euo pipefail
-          source=native/ios/PokiCore/Sources/PokiCore/Routines.swift
-          git fetch --depth=1 origin b10441716ba21c57ad6fc3dd645929d33c6412b5
-          trap 'git restore -- "$source"' EXIT
-          git show b10441716ba21c57ad6fc3dd645929d33c6412b5:"$source" > "$source"
+          swiftc -swift-version 5 baseline.swift -o baseline
           set +e
-          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests.testLocalTaskMemoryCommitBeforeStartupRestorePreservesExternalBackup 2>&1 | tee baseline.log
+          ./baseline 2>&1 | tee baseline.log
           result=${PIPESTATUS[0]}
           set -e
           test "$result" -ne 0
-          grep -F "A task memory commit before startup restore must preserve the external backup" baseline.log
-      - name: Verify complete routine suite
+          grep -F "Invalid choice must not select or start a task" baseline.log
+      - name: Candidate must pass all 22 inputs
         shell: bash
         run: |
           set -euo pipefail
-          git diff --exit-code
-          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests 2>&1 | tee fixed.log
-          grep -F "Executed 33 tests, with 0 failures" fixed.log
+          swiftc -swift-version 5 candidate.swift -o candidate
+          ./candidate 2>&1 | tee candidate.log
+          grep -F "Executed 1 test, with 0 failures" candidate.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: startup-order-comparison
+          name: continuation-number-routing
           path: |
+            baseline.swift
+            candidate.swift
             baseline.log
-            fixed.log
+            candidate.log
