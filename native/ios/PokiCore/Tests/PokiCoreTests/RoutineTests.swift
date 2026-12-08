@@ -434,6 +434,53 @@ final class RoutineTests: XCTestCase {
                        "Normal backup refresh must resume after successful external import")
     }
 
+    func testUnrecognizedExternalBackupIsPreservedDuringLocalSave() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-newer-backup-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("memory.json")
+        let backupDir = dir.appendingPathComponent("AgentBackup")
+        let backup = backupDir.appendingPathComponent("poki-agent-backup.json")
+        let marker = backupDir.appendingPathComponent(".last-written")
+        let store = RoutineStore(url: url, backupDirectory: backupDir)
+        _ = store.remember("Existing synthetic memory", by: "owner")
+        let priorMarker = try Data(contentsOf: marker)
+        let newer = Data(#"{"schema":"poki.agent-backup/999","notes":[]}"#.utf8)
+        try newer.write(to: backup)
+        XCTAssertNil(store.importRestoredBackup())
+        _ = store.remember("New local synthetic memory", by: "owner")
+        XCTAssertEqual(try Data(contentsOf: backup), newer,
+                       "An unsupported backup must remain available to a compatible version")
+        XCTAssertEqual(try Data(contentsOf: marker), priorMarker)
+        XCTAssertEqual(Set(RoutineStore(url: url).notes.map(\.text)),
+                       ["Existing synthetic memory", "New local synthetic memory"])
+    }
+
+    func testUnreadableBackupDoesNotAdvanceMarkerAndNormalSaveCanRecover() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-unreadable-backup-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("memory.json")
+        let backupDir = dir.appendingPathComponent("AgentBackup")
+        let backup = backupDir.appendingPathComponent("poki-agent-backup.json")
+        let marker = backupDir.appendingPathComponent(".last-written")
+        let store = RoutineStore(url: url, backupDirectory: backupDir)
+        _ = store.remember("Existing synthetic memory", by: "owner")
+        let priorMarker = try Data(contentsOf: marker)
+        try FileManager.default.removeItem(at: backup)
+        try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: false)
+        _ = store.remember("New local synthetic memory", by: "owner")
+        XCTAssertEqual(try Data(contentsOf: marker), priorMarker,
+                       "A failed backup refresh must not advance the marker")
+        XCTAssertTrue(RoutineStore(url: url).notes.contains { $0.text == "New local synthetic memory" })
+
+        try FileManager.default.removeItem(at: backup)
+        _ = store.remember("Later local memory", by: "owner")
+        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8),
+                       RoutineStore.hash(try Data(contentsOf: backup)))
+        let copy = RoutineStore(url: nil)
+        _ = try copy.importData(Data(contentsOf: backup), by: "owner")
+        XCTAssertEqual(Set(copy.notes.map(\.text)), Set(store.notes.map(\.text)))
+    }
+
     func testTheBackupCopyIsWrittenAndARestoredOneIsMergedIn() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-routines-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
