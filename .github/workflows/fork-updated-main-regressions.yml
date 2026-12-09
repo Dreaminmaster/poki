@@ -101,6 +101,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: 83537bdc912816159c2d0a301588eb4a8de4556d
+          fetch-depth: 2
           persist-credentials: false
       - name: Verify candidate and parse modified native Swift files
         shell: bash
