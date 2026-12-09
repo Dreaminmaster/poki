@@ -1,0 +1,75 @@
+{
+  "fixtureCount": 11,
+  "exactVerified": 1,
+  "semanticVerified": 4,
+  "safetyAndNegativeCases": 7,
+  "results": [
+    {
+      "case": "same-locators",
+      "exact": "verified",
+      "semantic": "verified",
+      "actions": 3
+    },
+    {
+      "case": "changed-identifiers",
+      "exact": "missing",
+      "semantic": "verified",
+      "actions": 3
+    },
+    {
+      "case": "translated",
+      "exact": "missing",
+      "semantic": "verified",
+      "actions": 3
+    },
+    {
+      "case": "synonyms",
+      "exact": "missing",
+      "semantic": "verified",
+      "actions": 3
+    },
+    {
+      "case": "ambiguous",
+      "exact": "missing",
+      "semantic": "ambiguous",
+      "actions": 0
+    },
+    {
+      "case": "unknown-effect",
+      "exact": "missing",
+      "semantic": "approval-required-or-unknown",
+      "actions": 0
+    },
+    {
+      "case": "write-effect",
+      "exact": "missing",
+      "semantic": "approval-required-or-unknown",
+      "actions": 2
+    },
+    {
+      "case": "unconfirmed-receipt",
+      "exact": "missing",
+      "semantic": "uncertain-effect",
+      "actions": 1
+    },
+    {
+      "case": "wrong-result",
+      "exact": "missing",
+      "semantic": "goal-not-verified",
+      "actions": 3
+    },
+    {
+      "case": "stale-view",
+      "exact": "stale-observation",
+      "semantic": "stale-observation",
+      "actions": 0
+    },
+    {
+      "case": "same-id-wrong-role",
+      "exact": "missing",
+      "semantic": "missing",
+      "actions": 0
+    }
+  ],
+  "limitations": "Synthetic deterministic fixtures; hand-authored vocabulary and risk labels, no LLM, native UI, real app or production Poki behavior tested."
+}

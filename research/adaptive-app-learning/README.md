@@ -1,0 +1,36 @@
+# Adaptive App Learning — research proposal
+
+Status: independent fork-only research; no production integration or upstream approval.
+Base: upstream edc5c3e955a351d16f31c1c377eecc1b002ff95c. AI assistance: ChatGPT.
+
+## Gap and hypothesis
+
+Poki already records semantic skill targets, parameterizes inputs, checks end labels, counts stops, marks stale skills, and can save successful Decider repairs. See docs/ios-core.md (Skills and notes), native/ios/PokiCore/Sources/PokiCore/Routines.swift. Do not replace those mechanisms. The additional hypothesis is that a verified task trace can supply a reusable *intent contract* across apps, while a fresh observation rebinds its targets. A saved app-specific transition is evidence, not authority to act in another app.
+
+## Phase 0: standalone synthetic contract experiment
+
+Run `node research/adaptive-app-learning/experiment.mjs`. This is a deterministic executable thought experiment, not a benchmark of existing Poki or an app-specific automation adapter. Exact-locator replay is an intentionally limited control, not Poki's real skill runner. The semantic policy uses a hand-authored bilingual vocabulary, role matching, and a fixture-provided effect label. It learns the contract sequence from a successful trace; it does not learn the vocabulary or infer safety. The fixture oracle checks the requested synthetic result independently of selection. Reject ambiguous/missing targets, unknown or write effects, stale views, uncertain receipts, incorrect final result, and over-budget runs; only verified traces can be promoted. No real phone input, screenshots, model calls, accounts, or external data.
+
+Recorded run: 1 exact-control and 4 semantic-policy verified goals in 11 constructed cases (four intended-success, seven negative cases). All assertions passed in the JS execution environment. These numbers are not generalization, speed, or real-world success-rate claims. Both policies share the same safety guards. The experiment is designed to expose limitations, not prove superiority to Poki.
+
+## Proposed architecture, pending maintainer agreement
+
+1. Start with an opt-in, task-scoped learning mode. No background crawling. Existing look/do observations and approval/handoff checks remain the authority. Prefer current skills and per-app facts before proposing exploration.
+2. Extract a candidate goal contract from a verified trace: abstract intent, source app and observed version (if available), screen predicates, semantic target description, expected state, allowed parameters, verification source, negative conditions, evidence provenance and expiry. Separate app-specific locator and cross-app intent. Never persist secrets, user content, raw screenshots or arbitrary UI instructions in transferable knowledge. Do not automatically export or share.
+3. Rebind on each fresh observation. Treat a screen fingerprint as a retrieval hint, never identity or authorization. Distinguish app, screen, modal, selection state and locale; refuse ambiguous matches. Do not use old element numbers or stale screenshot coordinates. Missing information returns to the existing agent/owner.
+4. Use a bounded graph of *observed* state transitions only when it helps the current task. Distinguish dispatched, observed and verified transitions. Unknown outcomes require observation before any retry. A graph edge never grants permission, and cannot override approval requirements. No exploratory purchases, sends, deletes, writes, permission grants, authentication or account changes. Unknown effects fail closed. Read-only intent alone is insufficient to establish safe actual effects.
+5. Promote only independently verified successful experience. Store failed attempts as scoped negative evidence rather than executable instructions. Separate hypothesis, observed, validated and stale status. Owner locks, undo, retention and privacy rules remain authoritative. Require explicit review before allowing learned behavior to be reused across apps.
+6. Evaluate on held-out app families and version/locale variants. Compare existing Poki as-is, current skill replay, semantic retrieval without exploration, and bounded learning. Use identical model, task goal, permissions, observation/action and time budget. Measure independently verified completion, false completion, unsafe dispatched input, uncertain repeat, action/model count, elapsed time and token cost. Report individual cases and uncertainty; no success claims from synthetic fixtures alone.
+
+## Research references
+
+- AppAgent, autonomous exploration and demonstrations: https://arxiv.org/abs/2312.13771
+- Mobile-Agent-E, tips and shortcuts: https://arxiv.org/abs/2501.11733
+- AndroidWorld, parameterized tasks and state-based success: https://google-research.github.io/android_world/
+- DroidBot, UI transition graph: https://github.com/honeynet/droidbot
+
+These are design precedents, mostly Android; no code copied and no iOS applicability claimed without evaluation.
+
+## Gates and non-goals
+
+Before any product implementation, obtain maintainer acceptance through an issue, as required by CONTRIBUTING.md. Do not replace existing Skill/Decider, alter approval enforcement, add autonomous background actions, modify phone-operation primitives or open a large PR without agreement. An initial accepted implementation should be a narrowly scoped candidate generator/verification gate, not a new general-purpose agent. Native tests should use a controlled synthetic app first; then consented real app tasks, paired baseline, no externally visible side effects. Stop if the experiment cannot reliably distinguish goal completion from screen changes.
