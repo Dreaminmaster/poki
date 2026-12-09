@@ -1,0 +1,72 @@
+{
+  "checks": 13,
+  "passed": 13,
+  "results": [
+    {
+      "case": "verified-alias-transfer",
+      "expected": "candidate",
+      "actual": "candidate"
+    },
+    {
+      "case": "normalized-alias-transfer",
+      "expected": "candidate",
+      "actual": "candidate"
+    },
+    {
+      "case": "single-family-repetition",
+      "expected": "abstain",
+      "actual": "abstain"
+    },
+    {
+      "case": "failed-demonstration",
+      "expected": "abstain",
+      "actual": "abstain"
+    },
+    {
+      "case": "conflicting-intents",
+      "expected": "abstain",
+      "actual": "abstain"
+    },
+    {
+      "case": "negative-evidence",
+      "expected": "abstain",
+      "actual": "abstain"
+    },
+    {
+      "case": "unconfirmed-demonstration",
+      "expected": "abstain",
+      "actual": "abstain"
+    },
+    {
+      "case": "unseen-alias",
+      "expected": "abstain",
+      "actual": "abstain"
+    },
+    {
+      "case": "duplicate-control",
+      "expected": "ambiguous",
+      "actual": "ambiguous"
+    },
+    {
+      "case": "wrong-role",
+      "expected": "abstain",
+      "actual": "abstain"
+    },
+    {
+      "case": "wrong-state",
+      "expected": "abstain",
+      "actual": "abstain"
+    },
+    {
+      "case": "side-effect-changed",
+      "expected": "approval-required-or-unknown",
+      "actual": "approval-required-or-unknown"
+    },
+    {
+      "case": "stale-observation",
+      "expected": "stale",
+      "actual": "stale"
+    }
+  ],
+  "limitations": "Synthetic, manually attributed intents, family identities, receipts, effects and goal oracles. A candidate is not authorization or task completion. No LLM or real app tested."
+}
