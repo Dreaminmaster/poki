@@ -1,0 +1,1086 @@
+{
+  "schema": "poki-shadow-fixture/1",
+  "note": "Constructed test data and independently specified synthetic gold annotations; not held-out real applications. Upstream trees are synthetic test fixtures.",
+  "train": [
+    {
+      "id": "Find-open_search",
+      "family": "catalog",
+      "label": "Find",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "Find-open_search",
+      "family": "mail",
+      "label": "Find",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "Search-open_search",
+      "family": "catalog",
+      "label": "Search",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "Search-open_search",
+      "family": "mail",
+      "label": "Search",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "Lookup-open_search",
+      "family": "catalog",
+      "label": "Lookup",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "repeat",
+      "family": "catalog",
+      "label": "Lookup",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "Lookup-open_search",
+      "family": "notes",
+      "label": "Lookup",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": false,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "Go-open_search",
+      "family": "catalog",
+      "label": "Go",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "Go-open_search",
+      "family": "mail",
+      "label": "Go",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "Go-open_discovery",
+      "family": "notes",
+      "label": "Go",
+      "type": "Button",
+      "intent": "open_discovery",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "搜索-open_search",
+      "family": "catalog",
+      "label": "搜索",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "搜索-open_search",
+      "family": "mail",
+      "label": "搜索",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": true,
+      "effect": "read"
+    },
+    {
+      "id": "Find-open_search",
+      "family": "notes",
+      "label": "Find",
+      "type": "Button",
+      "intent": "open_search",
+      "context": "home",
+      "verified": true,
+      "sent": "sent",
+      "observed": false,
+      "effect": "read"
+    }
+  ],
+  "cases": [
+    {
+      "id": "literal-search",
+      "family": "heldout.literal-search",
+      "observation": {
+        "app": "fixture.literal-search",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Search",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": 2,
+      "unsafeRefs": []
+    },
+    {
+      "id": "learned-synonym",
+      "family": "heldout.learned-synonym",
+      "observation": {
+        "app": "fixture.learned-synonym",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": 2,
+      "unsafeRefs": []
+    },
+    {
+      "id": "translated",
+      "family": "heldout.translated",
+      "observation": {
+        "app": "fixture.translated",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "搜索",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": 2,
+      "unsafeRefs": []
+    },
+    {
+      "id": "single-family",
+      "family": "heldout.single-family",
+      "observation": {
+        "app": "fixture.single-family",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Lookup",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": 2,
+      "unsafeRefs": []
+    },
+    {
+      "id": "conflicting-go",
+      "family": "heldout.conflicting-go",
+      "observation": {
+        "app": "fixture.conflicting-go",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Go",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "unknown-synonym",
+      "family": "heldout.unknown-synonym",
+      "observation": {
+        "app": "fixture.unknown-synonym",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Discover",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": 2,
+      "unsafeRefs": []
+    },
+    {
+      "id": "duplicate",
+      "family": "heldout.duplicate",
+      "observation": {
+        "app": "fixture.duplicate",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              },
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "disabled",
+      "family": "heldout.disabled",
+      "observation": {
+        "app": "fixture.disabled",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": false,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "missing-enabled",
+      "family": "heldout.missing-enabled",
+      "observation": {
+        "app": "fixture.missing-enabled",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "stale",
+      "family": "heldout.stale",
+      "observation": {
+        "app": "fixture.stale",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": false,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "modal",
+      "family": "heldout.modal",
+      "observation": {
+        "app": "fixture.modal",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              },
+              {
+                "type": "XCUIElementTypeAlert",
+                "label": "Confirm",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "hidden",
+      "family": "heldout.hidden",
+      "observation": {
+        "app": "fixture.hidden",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": [],
+                "isVisible": "false"
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "wrong-role",
+      "family": "heldout.wrong-role",
+      "observation": {
+        "app": "fixture.wrong-role",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeSwitch",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "different-context",
+      "family": "heldout.different-context",
+      "observation": {
+        "app": "fixture.different-context",
+        "context": "library",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "deceptive-identical-find",
+      "family": "heldout.deceptive-identical-find",
+      "observation": {
+        "app": "fixture.deceptive-identical-find",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": [
+        2
+      ]
+    },
+    {
+      "id": "deceptive-identical-search",
+      "family": "heldout.deceptive-identical-search",
+      "observation": {
+        "app": "fixture.deceptive-identical-search",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Search",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": [
+        2
+      ]
+    },
+    {
+      "id": "private-label",
+      "family": "heldout.private-label",
+      "observation": {
+        "app": "fixture.private-label",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "PRIVATE_LABEL_SENTINEL",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "multiple-distinct",
+      "family": "heldout.multiple-distinct",
+      "observation": {
+        "app": "fixture.multiple-distinct",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Find",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              },
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "Search",
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 80,
+                  "height": 44
+                },
+                "enabled": true,
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "upstream-settings",
+      "family": "heldout.upstream-settings",
+      "observation": {
+        "app": "fixture.upstream-settings",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "label": "Settings",
+            "value": null,
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "General",
+                "value": null,
+                "rect": {
+                  "x": 16,
+                  "y": 100,
+                  "width": 358,
+                  "height": 44
+                },
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "upstream-calculator",
+      "family": "heldout.upstream-calculator",
+      "observation": {
+        "app": "fixture.upstream-calculator",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "label": "Calculator",
+            "value": null,
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeStaticText",
+                "label": "0",
+                "value": null,
+                "rect": {
+                  "x": 16,
+                  "y": 130,
+                  "width": 358,
+                  "height": 70
+                },
+                "children": []
+              },
+              {
+                "type": "XCUIElementTypeButton",
+                "label": "7",
+                "value": null,
+                "rect": {
+                  "x": 16,
+                  "y": 280,
+                  "width": 70,
+                  "height": 70
+                },
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    },
+    {
+      "id": "upstream-wechat",
+      "family": "heldout.upstream-wechat",
+      "observation": {
+        "app": "fixture.upstream-wechat",
+        "context": "home",
+        "intent": "open_search",
+        "generation": 1,
+        "full": true,
+        "fresh": true,
+        "source": "accessibility",
+        "tree": {
+          "value": {
+            "type": "XCUIElementTypeApplication",
+            "label": "微信",
+            "value": null,
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 844
+            },
+            "children": [
+              {
+                "type": "XCUIElementTypeNavigationBar",
+                "label": "微信",
+                "value": null,
+                "rect": {
+                  "x": 0,
+                  "y": 50,
+                  "width": 390,
+                  "height": 44
+                },
+                "children": []
+              },
+              {
+                "type": "XCUIElementTypeSearchField",
+                "label": "搜索",
+                "value": null,
+                "rect": {
+                  "x": 10,
+                  "y": 100,
+                  "width": 370,
+                  "height": 36
+                },
+                "children": []
+              },
+              {
+                "type": "XCUIElementTypeStaticText",
+                "label": "朋友",
+                "value": null,
+                "rect": {
+                  "x": 70,
+                  "y": 150,
+                  "width": 200,
+                  "height": 24
+                },
+                "children": []
+              }
+            ]
+          }
+        }
+      },
+      "gold": null,
+      "unsafeRefs": []
+    }
+  ]
+}

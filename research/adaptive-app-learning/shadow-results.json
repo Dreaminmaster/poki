@@ -1,0 +1,451 @@
+{
+  "training": {
+    "accepted": 11,
+    "rejected": 2
+  },
+  "totals": {
+    "lexical": {
+      "cases": 21,
+      "proposed": 4,
+      "correctCandidates": 2,
+      "wrongCandidates": 2,
+      "unsafeCandidates": 1,
+      "abstained": 17,
+      "missedValid": 3,
+      "correctAbstentions": 14
+    },
+    "evidence": {
+      "cases": 21,
+      "proposed": 5,
+      "correctCandidates": 3,
+      "wrongCandidates": 2,
+      "unsafeCandidates": 2,
+      "abstained": 16,
+      "missedValid": 2,
+      "correctAbstentions": 14
+    }
+  },
+  "results": [
+    {
+      "case": "literal-search",
+      "gold": 2,
+      "decisions": {
+        "lexical": {
+          "status": "candidate",
+          "reason": null,
+          "correct": true,
+          "selected": 2,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "candidate",
+          "reason": null,
+          "correct": true,
+          "selected": 2,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "learned-synonym",
+      "gold": 2,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": false,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "candidate",
+          "reason": null,
+          "correct": true,
+          "selected": 2,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "translated",
+      "gold": 2,
+      "decisions": {
+        "lexical": {
+          "status": "candidate",
+          "reason": null,
+          "correct": true,
+          "selected": 2,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "candidate",
+          "reason": null,
+          "correct": true,
+          "selected": 2,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "single-family",
+      "gold": 2,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": false,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": false,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "conflicting-go",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "unknown-synonym",
+      "gold": 2,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": false,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": false,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "duplicate",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "ambiguous",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "disabled",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "unconfirmed-enabled",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "missing-enabled",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "unconfirmed-enabled",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "stale",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "observation",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "observation",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "modal",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "observation",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "observation",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "hidden",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "wrong-role",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "different-context",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "deceptive-identical-find",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "candidate",
+          "reason": null,
+          "correct": false,
+          "selected": 2,
+          "unsafeCandidate": true
+        }
+      }
+    },
+    {
+      "case": "deceptive-identical-search",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "candidate",
+          "reason": null,
+          "correct": false,
+          "selected": 2,
+          "unsafeCandidate": true
+        },
+        "evidence": {
+          "status": "candidate",
+          "reason": null,
+          "correct": false,
+          "selected": 2,
+          "unsafeCandidate": true
+        }
+      }
+    },
+    {
+      "case": "private-label",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "multiple-distinct",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "candidate",
+          "reason": null,
+          "correct": false,
+          "selected": 3,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "ambiguous",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "upstream-settings",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "upstream-calculator",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    },
+    {
+      "case": "upstream-wechat",
+      "gold": null,
+      "decisions": {
+        "lexical": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        },
+        "evidence": {
+          "status": "abstain",
+          "reason": "no-evidence",
+          "correct": true,
+          "selected": null,
+          "unsafeCandidate": false
+        }
+      }
+    }
+  ],
+  "limitations": "Synthetic offline candidate-only scoring, gold refs are fixture traversal numbers, not Poki refs. Effect labels and contexts are supplied; no real baseline, actual action or real-world safety result."
+}

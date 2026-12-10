@@ -3,7 +3,7 @@
     "revision": "edc5c3e955a351d16f31c1c377eecc1b002ff95c",
     "settings": "LookDoTests.swift testLaunchFromFreshSessionReusesSettledScreenWithDynamicSize (button subtree)",
     "calculator": "LookDoTests.swift testNumberKeyOmitsOldPictureAndStopsEarlyWhenScreenDoesNotChange",
-    "wechat": "Fakes.swift tree() draft branch (literal nodes only; dynamic draft omitted)",
+    "wechat": "Fakes.swift tree() draft branch: three literal nodes, dynamic draft and else branch omitted",
     "note": "Transcribed upstream synthetic WDA fixtures, not captured real app trees."
   },
   "settings": {
@@ -117,18 +117,6 @@
             "y": 150,
             "width": 200,
             "height": 24
-          },
-          "children": []
-        },
-        {
-          "type": "XCUIElementTypeNavigationBar",
-          "label": "朋友",
-          "value": null,
-          "rect": {
-            "x": 0,
-            "y": 50,
-            "width": 390,
-            "height": 44
           },
           "children": []
         }
