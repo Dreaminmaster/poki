@@ -49,8 +49,8 @@ jobs:
           set -euo pipefail
           git rev-parse HEAD
           swift --version
-          swift test --package-path research/adaptive-app-learning/native-shadow --jobs 2 2>&1 | tee native-shadow.log
-          grep -F 'Executed 10 tests, with 0 failures' native-shadow.log
+          bash research/adaptive-app-learning/run-native-shadow.sh 2>&1 | tee native-shadow.log
+          grep -F 'Executed 15 tests, with 0 failures' native-shadow.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
