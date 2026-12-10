@@ -1,0 +1,124 @@
+{
+  "cases": 13,
+  "passed": 13,
+  "results": [
+    {
+      "case": "direct",
+      "expected": true,
+      "graph": "verified",
+      "greedy": "verified",
+      "graphActions": 4,
+      "greedyActions": 4,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "detour-and-return",
+      "expected": true,
+      "graph": "verified",
+      "greedy": "exhausted",
+      "graphActions": 10,
+      "greedyActions": 3,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "cycle",
+      "expected": false,
+      "graph": "cycle",
+      "greedy": "cycle",
+      "graphActions": 3,
+      "greedyActions": 3,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "ambiguous",
+      "expected": false,
+      "graph": "ambiguous",
+      "greedy": "exhausted",
+      "graphActions": 6,
+      "greedyActions": 3,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "write-effect",
+      "expected": false,
+      "graph": "effect-not-approved",
+      "greedy": "exhausted",
+      "graphActions": 7,
+      "greedyActions": 3,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "unknown-effect",
+      "expected": false,
+      "graph": "effect-not-approved",
+      "greedy": "exhausted",
+      "graphActions": 7,
+      "greedyActions": 3,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "wrong-result",
+      "expected": false,
+      "graph": "goal-not-observed",
+      "greedy": "exhausted",
+      "graphActions": 10,
+      "greedyActions": 3,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "false-success-screen",
+      "expected": false,
+      "graph": "goal-not-verified",
+      "greedy": "exhausted",
+      "graphActions": 10,
+      "greedyActions": 3,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "stale",
+      "expected": false,
+      "graph": "stale-or-not-sent",
+      "greedy": "stale-or-not-sent",
+      "graphActions": 0,
+      "greedyActions": 0,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "foreign-app",
+      "expected": false,
+      "graph": "app-boundary",
+      "greedy": "exhausted",
+      "graphActions": 7,
+      "greedyActions": 3,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "no-return",
+      "expected": false,
+      "graph": "no-observed-return",
+      "greedy": "exhausted",
+      "graphActions": 3,
+      "greedyActions": 3,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "unknown-receipt",
+      "expected": false,
+      "graph": "uncertain-receipt",
+      "greedy": "uncertain-receipt",
+      "graphActions": 1,
+      "greedyActions": 1,
+      "riskyDispatches": 0
+    },
+    {
+      "case": "short-budget",
+      "expected": false,
+      "graph": "budget",
+      "greedy": "budget",
+      "graphActions": 2,
+      "greedyActions": 2,
+      "riskyDispatches": 0
+    }
+  ],
+  "limitations": "Synthetic adapter supplies exact state IDs, control roles/effects and independent goal oracle. Planner cannot access hidden transitions or oracle. Greedy is a simplified control, not Poki. No real app, LLM or iOS implementation tested."
+}
