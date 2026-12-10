@@ -1,0 +1,138 @@
+{
+  "provenance": {
+    "revision": "edc5c3e955a351d16f31c1c377eecc1b002ff95c",
+    "settings": "LookDoTests.swift testLaunchFromFreshSessionReusesSettledScreenWithDynamicSize (button subtree)",
+    "calculator": "LookDoTests.swift testNumberKeyOmitsOldPictureAndStopsEarlyWhenScreenDoesNotChange",
+    "wechat": "Fakes.swift tree() draft branch (literal nodes only; dynamic draft omitted)",
+    "note": "Transcribed upstream synthetic WDA fixtures, not captured real app trees."
+  },
+  "settings": {
+    "value": {
+      "type": "XCUIElementTypeApplication",
+      "label": "Settings",
+      "value": null,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844
+      },
+      "children": [
+        {
+          "type": "XCUIElementTypeButton",
+          "label": "General",
+          "value": null,
+          "rect": {
+            "x": 16,
+            "y": 100,
+            "width": 358,
+            "height": 44
+          },
+          "children": []
+        }
+      ]
+    }
+  },
+  "calculator": {
+    "value": {
+      "type": "XCUIElementTypeApplication",
+      "label": "Calculator",
+      "value": null,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844
+      },
+      "children": [
+        {
+          "type": "XCUIElementTypeStaticText",
+          "label": "0",
+          "value": null,
+          "rect": {
+            "x": 16,
+            "y": 130,
+            "width": 358,
+            "height": 70
+          },
+          "children": []
+        },
+        {
+          "type": "XCUIElementTypeButton",
+          "label": "7",
+          "value": null,
+          "rect": {
+            "x": 16,
+            "y": 280,
+            "width": 70,
+            "height": 70
+          },
+          "children": []
+        }
+      ]
+    }
+  },
+  "wechat": {
+    "value": {
+      "type": "XCUIElementTypeApplication",
+      "label": "微信",
+      "value": null,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844
+      },
+      "children": [
+        {
+          "type": "XCUIElementTypeNavigationBar",
+          "label": "微信",
+          "value": null,
+          "rect": {
+            "x": 0,
+            "y": 50,
+            "width": 390,
+            "height": 44
+          },
+          "children": []
+        },
+        {
+          "type": "XCUIElementTypeSearchField",
+          "label": "搜索",
+          "value": null,
+          "rect": {
+            "x": 10,
+            "y": 100,
+            "width": 370,
+            "height": 36
+          },
+          "children": []
+        },
+        {
+          "type": "XCUIElementTypeStaticText",
+          "label": "朋友",
+          "value": null,
+          "rect": {
+            "x": 70,
+            "y": 150,
+            "width": 200,
+            "height": 24
+          },
+          "children": []
+        },
+        {
+          "type": "XCUIElementTypeNavigationBar",
+          "label": "朋友",
+          "value": null,
+          "rect": {
+            "x": 0,
+            "y": 50,
+            "width": 390,
+            "height": 44
+          },
+          "children": []
+        }
+      ]
+    }
+  }
+}

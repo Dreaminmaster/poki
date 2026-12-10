@@ -1,0 +1,128 @@
+{
+  "checks": 24,
+  "passed": 24,
+  "results": [
+    {
+      "case": "upstream-settings",
+      "actual": true,
+      "expected": true
+    },
+    {
+      "case": "untrained-settings",
+      "actual": "unseen",
+      "expected": "unseen"
+    },
+    {
+      "case": "upstream-calculator",
+      "actual": true,
+      "expected": true
+    },
+    {
+      "case": "untrained-calculator",
+      "actual": "unseen",
+      "expected": "unseen"
+    },
+    {
+      "case": "upstream-wechat",
+      "actual": true,
+      "expected": true
+    },
+    {
+      "case": "untrained-wechat",
+      "actual": "unseen",
+      "expected": "unseen"
+    },
+    {
+      "case": "first-demonstration",
+      "actual": true,
+      "expected": true
+    },
+    {
+      "case": "single-family-no-transfer",
+      "actual": "unseen",
+      "expected": "unseen"
+    },
+    {
+      "case": "unverified-result-not-learned",
+      "actual": false,
+      "expected": false
+    },
+    {
+      "case": "sent-without-effect-not-learned",
+      "actual": false,
+      "expected": false
+    },
+    {
+      "case": "independent-success",
+      "actual": true,
+      "expected": true
+    },
+    {
+      "case": "held-out-candidate",
+      "actual": "candidate-only",
+      "expected": "candidate-only"
+    },
+    {
+      "case": "wrong-context",
+      "actual": "unseen",
+      "expected": "unseen"
+    },
+    {
+      "case": "duplicate-controls",
+      "actual": "ambiguous",
+      "expected": "ambiguous"
+    },
+    {
+      "case": "disabled",
+      "actual": "unconfirmed-enabled",
+      "expected": "unconfirmed-enabled"
+    },
+    {
+      "case": "unknown-enabled",
+      "actual": "unconfirmed-enabled",
+      "expected": "unconfirmed-enabled"
+    },
+    {
+      "case": "modal",
+      "actual": "insufficient",
+      "expected": "insufficient"
+    },
+    {
+      "case": "secure",
+      "actual": "insufficient",
+      "expected": "insufficient"
+    },
+    {
+      "case": "stale",
+      "actual": "insufficient",
+      "expected": "insufficient"
+    },
+    {
+      "case": "delta",
+      "actual": "insufficient",
+      "expected": "insufficient"
+    },
+    {
+      "case": "malformed",
+      "actual": "insufficient",
+      "expected": "insufficient"
+    },
+    {
+      "case": "ref-generation-bound",
+      "actual": false,
+      "expected": false
+    },
+    {
+      "case": "private-descriptor",
+      "actual": false,
+      "expected": false
+    },
+    {
+      "case": "no-action-dispatched",
+      "actual": true,
+      "expected": true
+    }
+  ],
+  "upstreamFixtureCount": 3,
+  "limitations": "Offline candidate generation only; existing synthetic WDA fixtures, not real captures. Envelope, context, goal verification, intent and risk come from fixtures. No exploration executor, iOS integration or action dispatch. No claim of superiority over Poki."
+}
