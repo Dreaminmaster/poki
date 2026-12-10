@@ -1,0 +1,113 @@
+{
+  "cases": 21,
+  "passed": 21,
+  "results": [
+    {
+      "case": "same-observation",
+      "expected": "retrieval-hint",
+      "actual": "retrieval-hint"
+    },
+    {
+      "case": "dynamic-list-content",
+      "expected": "retrieval-hint",
+      "actual": "retrieval-hint"
+    },
+    {
+      "case": "renumbered-reordered",
+      "expected": "retrieval-hint",
+      "actual": "retrieval-hint"
+    },
+    {
+      "case": "small-coordinate-jitter",
+      "expected": "retrieval-hint",
+      "actual": "retrieval-hint"
+    },
+    {
+      "case": "device-scale",
+      "expected": "retrieval-hint",
+      "actual": "retrieval-hint"
+    },
+    {
+      "case": "changed-version",
+      "expected": "unseen",
+      "actual": "unseen"
+    },
+    {
+      "case": "different-app",
+      "expected": "unseen",
+      "actual": "unseen"
+    },
+    {
+      "case": "different-locale",
+      "expected": "unseen",
+      "actual": "unseen"
+    },
+    {
+      "case": "selected-tab-changed",
+      "expected": "unseen",
+      "actual": "unseen"
+    },
+    {
+      "case": "control-disabled",
+      "expected": "unseen",
+      "actual": "unseen"
+    },
+    {
+      "case": "modal-added",
+      "expected": "unseen",
+      "actual": "unseen"
+    },
+    {
+      "case": "duplicate-button",
+      "expected": "unseen",
+      "actual": "unseen"
+    },
+    {
+      "case": "different-role",
+      "expected": "unseen",
+      "actual": "unseen"
+    },
+    {
+      "case": "stale",
+      "expected": "insufficient",
+      "actual": "insufficient"
+    },
+    {
+      "case": "delta-only",
+      "expected": "insufficient",
+      "actual": "insufficient"
+    },
+    {
+      "case": "ocr-only",
+      "expected": "insufficient",
+      "actual": "insufficient"
+    },
+    {
+      "case": "mixed-ocr",
+      "expected": "insufficient",
+      "actual": "insufficient"
+    },
+    {
+      "case": "secure-field",
+      "expected": "insufficient",
+      "actual": "insufficient"
+    },
+    {
+      "case": "missing-app",
+      "expected": "insufficient",
+      "actual": "insufficient"
+    },
+    {
+      "case": "empty-tree",
+      "expected": "insufficient",
+      "actual": "insufficient"
+    },
+    {
+      "case": "known-structural-collision",
+      "expected": "ambiguous",
+      "actual": "ambiguous"
+    }
+  ],
+  "privacySentinelsExcluded": 4,
+  "limitations": "Synthetic Element-shaped fixtures only; no real captured trees, parser integration, state identity or safety inference. Unknown structural collisions remain possible. Enabled defaults in Poki are not authorization. The descriptor is a retrieval hint only; actual targets and goal require fresh independent verification."
+}
