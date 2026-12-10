@@ -3,7 +3,7 @@
 ## Evidence already verified
 - Pinned upstream base: edc5c3e955a351d16f31c1c377eecc1b002ff95c.
 - Independent archived Node reproductions: seven outputs, including deliberately incorrect semantic hints.
-- Swift dependency and existing fake runner: 27/27 tests at b6d3e9b85b52683f6f08b1dbca339c3ae1a3bc6f, https://github.com/Dreaminmaster/poki/actions/runs/48571453338/job/149240299551.
+- Swift dependency and existing fake runner: 30/30 tests at 0d9643c0910df5c146ca989622ca43fba9d3a7c9, https://github.com/Dreaminmaster/poki/actions/runs/48587812040/job/149299079707. Native six-case comparison: three correct hints, one wrong hint, one missed valid hint, one correct abstention. Seven Node outputs reproduced; no input dispatched.
 - No real iPhone, real third-party app, model comparison, independently observed real effect, or production integration.
 
 ## Minimal review request
@@ -19,3 +19,9 @@ Ask whether a task-local, explicitly opted-in, read-only feasibility study is we
 
 ## Decision gate
 No product code or upstream PR before maintainer agreement. A positive feasibility result supports only a discussion about the next experiment. There is no justification yet for autonomous execution or approval changes.
+
+## Related upstream work and non-duplication
+
+- [#447](https://github.com/JosssphZhou/poki/issues/447) requested installed app coverage, aliases, recording-based learning and a task-end behavior preference. Maintainer closed it as completed, referencing #331 and #449.
+- [#331](https://github.com/JosssphZhou/poki/pull/331) implements installed-app discovery, app names/icons and chat debug evidence. [#449](https://github.com/JosssphZhou/poki/pull/449) handles NetEase Cloud Music aliases. Neither should be repeated in the proposed study.
+- The research request is specifically a read-only feasibility evaluation of semantic hints from existing observations. It does not propose a replacement for installed-app discovery, video-based learning, or a change to task-end behavior. Search of cross-app, skill/learning, shadow, adaptive, skill/transfer, 自学习 and 自主学习 did not find an exact duplicate; #447 is related. Respect the maintainer's decision, and ask whether the narrower study is useful rather than asserting a missing feature.
