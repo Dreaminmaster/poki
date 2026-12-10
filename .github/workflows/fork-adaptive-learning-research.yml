@@ -1,0 +1,58 @@
+name: Fork adaptive learning research
+on:
+  push:
+    branches: [research/adaptive-app-learning]
+    paths:
+      - 'research/adaptive-app-learning/**'
+      - '.github/workflows/fork-adaptive-learning-research.yml'
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce archived research results with Node
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          cd research/adaptive-app-learning
+          mkdir -p /tmp/poki-research-results
+          for pair in 'experiment.mjs:results.json' 'evidence-experiment.mjs:evidence-results.json' 'graph-experiment.mjs:graph-results.json' 'observation-experiment.mjs:observation-results.json' 'closed-loop.mjs:closed-loop-results.json' 'shadow-eval.mjs:shadow-results.json' 'evidence-gate-eval.mjs:evidence-gate-results.json'; do
+            script="${pair%%:*}"
+            expected="${pair#*:}"
+            node "$script" > "/tmp/poki-research-results/$expected"
+            node -e 'const fs=require("fs");require("assert").deepStrictEqual(JSON.parse(fs.readFileSync(process.argv[1],"utf8")),JSON.parse(fs.readFileSync(process.argv[2],"utf8")));' "$expected" "/tmp/poki-research-results/$expected"
+            echo "Reproduced $script"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-research-results
+          path: /tmp/poki-research-results/
+  native-adapter:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test against the repository's actual PokiCore
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          swift --version
+          swift test --package-path research/adaptive-app-learning/native-shadow --jobs 2 2>&1 | tee native-shadow.log
+          grep -F 'Executed 10 tests, with 0 failures' native-shadow.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-shadow-test-log
+          path: native-shadow.log
