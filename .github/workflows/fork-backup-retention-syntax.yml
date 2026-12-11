@@ -1,0 +1,30 @@
+name: Fork backup retention syntax verification
+on:
+  push:
+    branches: [test/backup-retention-boundary-edc5c3e]
+    paths:
+      - '.github/workflows/fork-backup-retention-syntax.yml'
+permissions:
+  contents: read
+jobs:
+  parse:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 9dbea7cd5007ba4f9ff668acd842f8808924ffba
+      - name: Parse native backup restore sources and tests without iOS SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 9dbea7cd5007ba4f9ff668acd842f8808924ffba
+          swift --version
+          for file in native/ios-app/Poki/Sessions/SessionStore.swift native/ios-app/Poki/Connect/MemoryLibrary.swift native/ios-app/Poki/Connect/MemoryView.swift native/ios-app/PokiTests/SessionBackupRestoreTests.swift native/ios-app/PokiTests/ChatHarnessTests.swift; do
+            swiftc -frontend -parse "$file"
+            echo "Parsed $file"
+          done
+          grep -F 'func testOwnerImportAtRetentionLimitReportsExistingPolicy()' native/ios-app/PokiTests/SessionBackupRestoreTests.swift
+          grep -F 'func testImportOfNewerCopyAfterRetentionTrimSurvivesQueuedDeletion()' native/ios-app/PokiTests/SessionBackupRestoreTests.swift
