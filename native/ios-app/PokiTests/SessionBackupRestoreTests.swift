@@ -245,6 +245,53 @@ final class SessionBackupRestoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: liveURL.path))
     }
 
+    // Characterize the existing retention policy; do not silently change it in #808.
+    func testOwnerImportAtRetentionLimitReportsExistingPolicy() throws {
+        let store = SessionStore(folder: folder, defaults: defaults)
+        defer { store.flush() }
+        for i in 0..<SessionStore.limit {
+            var local = session(live: false, offset: Double(i + 100))
+            local.id = "retained-local-\(i)"
+            try store.restore(backup(local))
+        }
+        store.flush()
+        var older = session(live: false)
+        older.id = "older-import"
+        let record = try JSON.parse(String(decoding: backup(older), as: UTF8.self))
+        let result = try store.restoreBackupSessions(["sessions": .array([record])])
+        // A nonempty import currently returns true even when the limit removes its only record.
+        XCTAssertTrue(result)
+        XCTAssertNil(store.session(older.id))
+        XCTAssertEqual(store.sessions.count, SessionStore.limit)
+        store.flush()
+        let reopened = SessionStore(folder: folder, defaults: defaults)
+        XCTAssertNil(reopened.session(older.id))
+        XCTAssertEqual(Set(reopened.sessions.map(\.id)), Set(store.sessions.map(\.id)))
+    }
+
+    func testImportOfNewerCopyAfterRetentionTrimSurvivesQueuedDeletion() throws {
+        let store = SessionStore(folder: folder, defaults: defaults)
+        defer { store.flush() }
+        for i in 0..<SessionStore.limit {
+            var local = session(live: false, offset: Double(i + 100))
+            local.id = "retained-local-\(i)"
+            try store.restore(backup(local))
+        }
+        store.flush()
+        var older = session(live: false)
+        older.id = "reimport-retained"
+        var newer = session(live: false, offset: 10_000)
+        newer.id = older.id
+        let records = try [older, newer].map { try JSON.parse(String(decoding: backup($0), as: UTF8.self)) }
+        XCTAssertTrue(try store.restoreBackupSessions(["sessions": .array(records)]))
+        XCTAssertEqual(store.session(newer.id), newer)
+        XCTAssertEqual(store.sessions.count, SessionStore.limit)
+        let reopened = SessionStore(folder: folder, defaults: defaults)
+        XCTAssertEqual(reopened.session(newer.id), newer,
+                       "The queued trim deletion must precede the newer persisted copy")
+        XCTAssertEqual(Set(reopened.sessions.map(\.id)), Set(store.sessions.map(\.id)))
+    }
+
     func testCompletedLocalCopyWinsOverOlderLiveBackup() throws {
         let store = SessionStore(folder: folder, defaults: defaults)
         defer { store.flush() }
