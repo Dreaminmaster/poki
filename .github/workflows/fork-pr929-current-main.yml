@@ -1,0 +1,55 @@
+name: Fork current-main memory import verification
+on:
+  push:
+    branches: [test/pr929-standalone-edc5c3e]
+    paths:
+      - '.github/workflows/fork-pr929-current-main.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: bcfadb8f2eb16102f22730318092dfecaf52c48d
+          fetch-depth: 2
+      - name: Verify exact candidate and parent
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = bcfadb8f2eb16102f22730318092dfecaf52c48d
+          test "$(git rev-parse HEAD^)" = edc5c3e955a351d16f31c1c377eecc1b002ff95c
+          git diff --name-only HEAD^ HEAD
+          swift --version
+      - name: Compare original import against unchanged regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          target=native/ios/PokiCore/Sources/PokiCore/Routines.swift
+          git show HEAD^:"$target" > "$target"
+          set +e
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter 'RoutineTests.testImportWriteFailureLeavesMemoryUnchangedAndCanRetry|RoutineTests.testAutomaticRestoredBackupRemainsRetryableAfterPrimaryWriteFailure' > baseline-memory.log 2>&1
+          status=$?
+          set -e
+          cat baseline-memory.log
+          test "$status" -ne 0
+          grep -F 'Import must report primary persistence failure' baseline-memory.log
+          grep -F 'Failed startup restore must not report success' baseline-memory.log
+          git restore -- "$target"
+          git diff --exit-code
+      - name: Run all RoutineTests on exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests 2>&1 | tee candidate-memory.log
+          grep -F 'Executed 28 tests, with 0 failures' candidate-memory.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: current-main-memory-import-logs
+          path: |
+            baseline-memory.log
+            candidate-memory.log
