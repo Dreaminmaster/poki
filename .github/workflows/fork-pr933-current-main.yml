@@ -1,0 +1,59 @@
+name: Fork current-main voice log verification
+on:
+  push:
+    branches: [test/pr933-standalone-edc5c3e]
+    paths:
+      - '.github/workflows/fork-pr933-current-main.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: de101a82cb380da92d32c43b9a47c119cdaf9d73
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify pinned source and install dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = de101a82cb380da92d32c43b9a47c119cdaf9d73
+          test "$(git rev-parse HEAD^)" = edc5c3e955a351d16f31c1c377eecc1b002ff95c
+          git diff --name-only HEAD^ HEAD
+          node --version
+          npm ci
+      - name: Reproduce existing startup log regression
+        run: |
+          set -euo pipefail
+          git show HEAD^:bin/voice-bridge.mjs > bin/voice-bridge.mjs
+          set +e
+          node --test --test-name-pattern='voice bridge startup logs record version' test/voice-bridge.test.mjs > baseline-voice.log 2>&1
+          status=$?
+          set -e
+          cat baseline-voice.log
+          test "$status" -ne 0
+          grep -F 'QUERY_SENTINEL_OK' baseline-voice.log
+          grep -F '# fail 1' baseline-voice.log
+          git restore -- bin/voice-bridge.mjs
+          git diff --exit-code
+      - name: Verify complete voice bridge suite on pinned candidate
+        run: |
+          set -euo pipefail
+          node --test test/voice-bridge.test.mjs 2>&1 | tee candidate-voice.log
+          grep -F '# fail 0' candidate-voice.log
+          grep -F '# tests 24' candidate-voice.log
+          grep -F '# pass 23' candidate-voice.log
+          grep -F '# skipped 1' candidate-voice.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: current-main-voice-log-results
+          path: |
+            baseline-voice.log
+            candidate-voice.log
