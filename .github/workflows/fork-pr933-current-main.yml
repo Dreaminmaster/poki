@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           git show HEAD^:bin/voice-bridge.mjs > bin/voice-bridge.mjs
           set +e
-          node --test --test-name-pattern='voice bridge startup logs record version' test/voice-bridge.test.mjs > baseline-voice.log 2>&1
+          node --test --test-reporter=tap --test-name-pattern='voice bridge startup logs record version' test/voice-bridge.test.mjs > baseline-voice.log 2>&1
           status=$?
           set -e
           cat baseline-voice.log
@@ -45,7 +45,7 @@ jobs:
       - name: Verify complete voice bridge suite on pinned candidate
         run: |
           set -euo pipefail
-          node --test test/voice-bridge.test.mjs 2>&1 | tee candidate-voice.log
+          node --test --test-reporter=tap test/voice-bridge.test.mjs 2>&1 | tee candidate-voice.log
           grep -F '# fail 0' candidate-voice.log
           grep -F '# tests 24' candidate-voice.log
           grep -F '# pass 23' candidate-voice.log
