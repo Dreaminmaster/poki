@@ -1,0 +1,38 @@
+name: Fork isolated owner import validation
+on:
+  push:
+    branches: [test/pr808-isolated-5d37f72]
+    paths:
+      - '.github/workflows/fork-pr808-isolated.yml'
+permissions:
+  contents: read
+jobs:
+  core:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2d55cf49e2e4997c160615716d021dec20a77f55
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify isolated revision and test owner import
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2d55cf49e2e4997c160615716d021dec20a77f55
+          test "$(git rev-parse HEAD^)" = 5d37f720f30e091bc5b706adba455b40791a378f
+          git diff --name-only HEAD^ HEAD
+          swift --version
+          for file in $(git diff --name-only HEAD^ HEAD); do
+            swiftc -frontend -parse "$file"
+          done
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests 2>&1 | tee routines.log
+          grep -F 'Executed 28 tests, with 0 failures' routines.log
+          grep -F 'testOwnerExtrasFailureStopsMemoryMerge' routines.log
+          grep -F 'testOwnerImportWithoutRestoredExtrasDoesNotClaimSessions' routines.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-owner-import-results
+          path: routines.log
