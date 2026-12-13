@@ -207,6 +207,257 @@ final class MemorySourceNavigationUITests: XCTestCase {
                        "Selecting an opening greeting must not expose unrelated opening content")
     }
 
+    func testOwnerBackupSystemPickerImportsArchivedConversation() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-pokiUITestOwnerBackupPicker", "YES",
+                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        let more = app.buttons["memory.more"]
+        guard more.waitForExistence(timeout: 20) else {
+            XCTFail("Memory must expose its real More menu")
+            return
+        }
+        XCTAssertFalse(app.staticTexts["Synthetic owner backup import marker"].exists,
+                       "The fixture must not import the backup before the owner selects it")
+        more.tap()
+        let importAction = app.buttons["Import Memory"].firstMatch
+        // #51's actual recording showed the menu open for 15s while the
+        // virtual button failed its hittability predicate. Use its rendered
+        // frame for a real touch, requiring the resulting picker to appear.
+        func tapVisibleFrame(_ element: XCUIElement) -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            let bounds = app.frame
+            guard !frame.isEmpty, bounds.contains(frame) else { return false }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX - bounds.minX, dy: frame.midY - bounds.minY)).tap()
+            return true
+        }
+        let importText = app.staticTexts["Import Memory"].firstMatch
+        guard importAction.waitForExistence(timeout: 15) || importText.exists else {
+            screenshot(app, name: "Import Memory action missing")
+            XCTFail("Memory must expose its real Import Memory action: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "Owner Memory import menu")
+        guard tapVisibleFrame(importText) || tapVisibleFrame(importAction) else {
+            XCTFail("The visible Import Memory action must have a usable frame")
+            return
+        }
+
+        // The independent PickerProbe control imported a real JSON on
+        // iOS 27.0; the identical test failed on 27.2. Reuse its successful
+        // native grid-cell navigation, without search or list-mode changes.
+        let fileName = "Poki-owner-backup-fixture"
+        let filePredicate = NSPredicate(format: "identifier BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@",
+                                       fileName, fileName)
+        let folderPredicate = NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@",
+                                          "Poki, Container", "Poki, ")
+        func cell(_ predicate: NSPredicate) -> XCUIElement {
+            app.collectionViews.matching(identifier: "File View").cells.matching(predicate).firstMatch
+        }
+        let browse = app.tabBars.buttons["Browse"]
+        guard browse.waitForExistence(timeout: 20) else {
+            XCTFail("Import Memory must present the real system picker: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "Owner backup system document picker")
+        if browse.isHittable { browse.tap() }
+        if !cell(folderPredicate).exists && !cell(filePredicate).exists {
+            let location = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "On My iPhone")).firstMatch
+            if location.waitForExistence(timeout: 8) {
+                _ = tapVisibleFrame(location)
+            } else if app.buttons["On My iPhone"].exists {
+                _ = tapVisibleFrame(app.buttons["On My iPhone"])
+            }
+        }
+        if !cell(filePredicate).exists {
+            let folder = cell(folderPredicate)
+            guard folder.waitForExistence(timeout: 15), tapVisibleFrame(folder) else {
+                screenshot(app, name: "Owner backup local container unavailable")
+                XCTFail("The real local Poki folder must be visible: \(app.debugDescription)")
+                return
+            }
+        }
+        let file = cell(filePredicate)
+        guard file.waitForExistence(timeout: 20) else {
+            screenshot(app, name: "Owner backup file unavailable after folder navigation")
+            XCTFail("The verified JSON must be visible in the system picker: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "Owner backup real JSON before selection")
+        guard tapVisibleFrame(file) else {
+            XCTFail("The actual file must have a visible touch target")
+            return
+        }
+
+        let note = app.staticTexts["Synthetic owner backup import marker"]
+        guard note.waitForExistence(timeout: 20) else {
+            screenshot(app, name: "Owner backup after selection")
+            XCTFail("Selecting the file must import its Memory note")
+            return
+        }
+        let summary = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "app's saved sessions")).firstMatch
+        for _ in 0..<5 where !summary.exists { app.swipeUp() }
+        XCTAssertTrue(summary.waitForExistence(timeout: 10), "The owner import should report that saved sessions were restored")
+        screenshot(app, name: "Owner backup successful import")
+
+        // Find the newly imported conversation through the actual archive search.
+        let back = app.buttons["BackButton"]
+        guard back.waitForExistence(timeout: 10), back.isHittable else {
+            XCTFail("The owner must be able to return to Settings")
+            return
+        }
+        back.tap()
+        let archive = app.descendants(matching: .any)["details.searchConversations"]
+        // Run #58 recorded a successful import and a return to Settings,
+        // but the archive row was below the initial viewport. SwiftUI List
+        // virtualizes its off-screen rows; scroll before requiring existence.
+        screenshot(app, name: "Settings after successful owner import")
+        for _ in 0..<8 {
+            if archive.exists && archive.isHittable { break }
+            let list = app.collectionViews.firstMatch
+            if list.exists && list.isHittable { list.swipeUp() } else { app.swipeUp() }
+        }
+        guard archive.waitForExistence(timeout: 10), archive.isHittable else {
+            screenshot(app, name: "Archive row unavailable after Settings scrolling")
+            XCTFail("Settings must expose archived conversations after scrolling: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "Owner opens Archived Conversations")
+        archive.tap()
+        // Run #61 actually sent "continue", but ChatContinuation intentionally
+        // excludes archived rows from resume candidates. This synthetic backup
+        // is archived. Exercise the owner's existing Unarchive action, rather
+        // than silently changing archive policy or altering the backup.
+        let archivedRows = app.buttons.matching(identifier: "archived.row")
+        let archivedTask = archivedRows.firstMatch
+        guard archivedTask.waitForExistence(timeout: 15),
+              archivedRows.count == 1,
+              archivedTask.label.contains("Synthetic archived owner backup task") ||
+              archivedTask.staticTexts["Synthetic archived owner backup task"].exists else {
+            screenshot(app, name: "Imported archive row not uniquely identified")
+            XCTFail("Expected the single synthetic archived task: \(app.debugDescription)")
+            return
+        }
+        archivedTask.swipeLeft()
+        let unarchive = app.buttons.matching(NSPredicate(format: "label == %@", "Unarchive")).firstMatch
+        guard unarchive.waitForExistence(timeout: 10), unarchive.isHittable else {
+            screenshot(app, name: "Unarchive action unavailable")
+            XCTFail("The owner must be able to unarchive the selected task: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "Owner explicitly unarchives imported task")
+        unarchive.tap()
+        let removedFromArchive = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: archivedTask)
+        guard XCTWaiter.wait(for: [removedFromArchive], timeout: 15) == .completed else {
+            XCTFail("Explicit unarchive must remove the task from the archived list: \(app.debugDescription)")
+            return
+        }
+        XCTAssertFalse(app.staticTexts["Synthetic manual continuation received."].exists)
+        let search = app.searchFields.firstMatch
+        if !search.waitForExistence(timeout: 3) {
+            let list = app.collectionViews.firstMatch
+            if list.exists { list.swipeDown() } else { app.swipeDown() }
+        }
+        if !search.exists {
+            let reveal = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Search")).firstMatch
+            if reveal.exists && reveal.isHittable { reveal.tap() }
+        }
+        guard search.waitForExistence(timeout: 10) else {
+            XCTFail("The archive must expose native search")
+            return
+        }
+        search.tap()
+        search.typeText("Synthetic archived owner backup task")
+        let hit = app.buttons["search.message"].firstMatch
+        guard hit.waitForExistence(timeout: 20) else {
+            XCTFail("The conversation imported through Files must be searchable")
+            return
+        }
+        hit.tap()
+        let transcript = app.staticTexts["Synthetic archived owner backup task"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 15))
+        let interrupted = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Task interrupted")).firstMatch
+        for _ in 0..<3 where !interrupted.isHittable { app.swipeUp() }
+        XCTAssertTrue(interrupted.waitForExistence(timeout: 15), "The restored task must visibly be interrupted")
+        screenshot(app, name: "Imported owner backup interrupted task")
+
+        let modelReply = app.staticTexts["Synthetic manual continuation received."]
+        XCTAssertFalse(modelReply.exists, "Importing or opening the task must not produce a model reply")
+        let composer = app.textViews["capsule.field"]
+        // Run #59 reached the real interrupted transcript and found this
+        // UITextView, but XCTest's hit-point query rejected it. The video
+        // shows the empty Message Poki field on screen. Touch its current
+        // visible frame, as for the successful system picker. Do not inject
+        // a draft or call the model; prove that the owner's typed text landed.
+        guard composer.waitForExistence(timeout: 15), tapVisibleFrame(composer) else {
+            screenshot(app, name: "Restored composer before typing")
+            XCTFail("The restored composer must have a visible touch target: \(app.debugDescription)")
+            return
+        }
+        // Run #60 established real keyboard focus and the Send control, but
+        // the bulk keyboard event dropped one character ("coninue"). Wait for
+        // the keyboard, then verify each real keystroke before entering the next.
+        // Retry only an unchanged prefix; unexpected text is a test failure.
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 15) else {
+            screenshot(app, name: "Restored composer keyboard unavailable")
+            XCTFail("The actual software keyboard must appear: \(app.debugDescription)")
+            return
+        }
+        func editorText() -> String {
+            let value = composer.value as? String ?? ""
+            return value == "Message Poki" ? "" : value
+        }
+        guard editorText().isEmpty else {
+            XCTFail("A restored conversation must start with an empty continuation draft")
+            return
+        }
+        var prefix = ""
+        for character in "continue" {
+            let next = prefix + String(character)
+            for _ in 0..<2 {
+                guard editorText() == prefix else { break }
+                app.typeText(String(character))
+                let accepted = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "value == %@", next), object: composer)
+                if XCTWaiter.wait(for: [accepted], timeout: 3) == .completed { break }
+            }
+            guard editorText() == next else {
+                screenshot(app, name: "Restored composer keystroke mismatch")
+                XCTFail("Expected typed prefix \(next), got \(editorText()): \(app.debugDescription)")
+                return
+            }
+            prefix = next
+        }
+        guard editorText() == "continue" else {
+            XCTFail("The exact manual continuation must be present before Send")
+            return
+        }
+        let send = app.buttons["composer.main"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Send"), object: send)
+        guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
+            screenshot(app, name: "Manual continuation send not ready")
+            XCTFail("Typing must expose the real Send control: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "Owner chooses to continue the interrupted task")
+        guard tapVisibleFrame(send) else {
+            XCTFail("The real Send button must have a visible touch target: \(app.debugDescription)")
+            return
+        }
+        guard modelReply.waitForExistence(timeout: 45) else {
+            screenshot(app, name: "Manual continuation response missing")
+            XCTFail("The owner's manual send must receive the synthetic model response: \(app.debugDescription)")
+            return
+        }
+        screenshot(app, name: "Owner's manual continuation completed")
+    }
+
     func testNarrowMemorySourceOpensActualTranscriptWithoutReplacingDraft() throws {
         // Starts a genuine ChatModel.send using a held HTTP fixture request.
         // A narrow idle chat intentionally restores the saved conversation

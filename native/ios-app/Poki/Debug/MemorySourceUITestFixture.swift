@@ -27,6 +27,10 @@ enum MemorySourceUITestFixture {
 
     static func installIfRequested() {
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("-pokiUITestOwnerBackupPicker") {
+            installOwnerBackupPickerFixture()
+            return
+        }
         if args.contains("-pokiUITestArchivedContinuation918") {
             installArchivedContinuationFixture()
             return
@@ -99,6 +103,59 @@ enum MemorySourceUITestFixture {
     /// Adapted from Dreaminmaster/poki commit 62ef6c2 for issue #918.
     /// Two synthetic sessions in the dedicated UI-test app container.
     /// Only enabled explicitly on the fresh test simulator.
+    private static func installOwnerBackupPickerFixture() {
+        let defaults = UserDefaults.standard
+        defaults.set("memory", forKey: "pokiScreen")
+        defaults.set(FirstRun.Record.done.rawValue, forKey: FirstRun.key)
+        defaults.set(true, forKey: SessionStore.archivedEarlierKey)
+        // The recording must exercise a genuine composer send, but never
+        // contact a real model or execute a device action.
+        let provider = CustomProviders.upsert(CustomProvider(
+            endpoints: [CustomEndpoint(url: "https://owner-backup-model.test/v1", api: .chatCompletions)],
+            model: "owner-backup-recording-fixture"
+        ))
+        ModelKeys.selectedProvider = .custom
+        ModelKeys.selectedModel = CustomProviders.choiceID(provider.id, provider.model)
+        URLProtocol.registerClass(OwnerBackupRecordingModelProtocol.self)
+        do {
+            let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                     appropriateFor: nil, create: true)
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            let marker = "Synthetic archived owner backup task"
+            var request = ChatEntry(.you(marker, delivered: true))
+            request.at = now
+            var plan = ChatEntry(.plan([]))
+            plan.at = now
+            var receipt = ChatEntry(.step("Synthetic earlier action was confirmed", ok: true))
+            receipt.at = now
+            let session = SavedSession(id: "poki-uitest-owner-picker", kind: .poki,
+                                       title: marker, started: now, updated: now,
+                                       live: true, outcome: nil,
+                                       entries: [request, plan, receipt], calls: [], archived: now)
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let encoded = try JSON.parse(String(decoding: encoder.encode(session), as: UTF8.self))
+            let backup = RoutineStore(url: nil)
+            _ = backup.remember("Synthetic owner backup import marker", by: RoutineStore.owner)
+            backup.extrasProvider = { ["sessions": .array([encoded])] }
+            let file = folder.appendingPathComponent("Poki-owner-backup-fixture.json")
+            // The fresh simulator's CI preflight launches this same fixture
+            // before UI recording. Preserve its already validated file instead
+            // of replacing the inode while the Files provider indexes it.
+            if !FileManager.default.fileExists(atPath: file.path) {
+                try backup.exportData(includeExtras: true).write(to: file, options: .atomic)
+            }
+            let data = try Data(contentsOf: file)
+            let contents = String(decoding: data, as: UTF8.self)
+            precondition(contents.contains("Synthetic owner backup import marker") &&
+                         contents.contains("poki-uitest-owner-picker"),
+                         "Expected the synthetic owner backup, not an unrelated file")
+            print("Owner backup fixture verified: \(file.lastPathComponent) (\(data.count) bytes)")
+        } catch {
+            assertionFailure("Owner backup picker fixture failed: \(error)")
+        }
+    }
+
     private static func installArchivedContinuationFixture() {
         let defaults = UserDefaults.standard
         defaults.set("details", forKey: "pokiScreen")
@@ -212,6 +269,50 @@ final class ArchivedContinuation918ModelProtocol: URLProtocol {
             return
         }
         print("Archive routing synthetic model request: POST /chat/completions; terminal SSE fixture")
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: payload)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// A finite, synthetic SSE model response for the owner-backup recording.
+/// Does not expose tools, trigger actions, or contact a remote service.
+final class OwnerBackupRecordingModelProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host() == "owner-backup-model.test"
+    }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        // Match FakeCompletions.text in the passing hosted ChatHarness test:
+        // a complete Chat Completions event including created/model metadata
+        // and a terminal finish_reason, followed by the SSE terminator.
+        // Run #62 reached this model route but the previous partial fixture
+        // stream ended without a finish_reason recognized by the client.
+        let chunk: [String: Any] = [
+            "id": "chatcmpl-owner-backup-fixture",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": "owner-backup-recording-fixture",
+            "choices": [["index": 0,
+                         "delta": ["role": "assistant", "content": "Synthetic manual continuation received."],
+                         "finish_reason": "stop"]]
+        ]
+        guard let url = request.url,
+              request.httpMethod == "POST",
+              url.path.hasSuffix("/chat/completions"),
+              let json = try? JSONSerialization.data(withJSONObject: chunk) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        let payload = Data(("data: " + String(decoding: json, as: UTF8.self) + "\n\ndata: [DONE]\n\n").utf8)
+        guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                  headerFields: ["Content-Type": "text/event-stream", "Cache-Control": "no-cache",
+                                 "Content-Length": String(payload.count)]) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        print("Owner backup synthetic model request: POST /chat/completions; terminal SSE fixture")
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: payload)
         client?.urlProtocolDidFinishLoading(self)
