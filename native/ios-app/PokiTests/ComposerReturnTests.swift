@@ -14,6 +14,46 @@ final class ComposerReturnTests: XCTestCase {
         draft = nil
     }
 
+    func testSameConversationKeyboardEchoIsStillCleared() async throws {
+        let (field, draft) = try composer()
+        type("Open Settings", into: field)
+        settle { draft.text == "Open Settings" }
+        XCTAssertFalse(try pressReturn(field))
+        settle { field.plainText.isEmpty }
+        draft.text = "Open Settings"
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(draft.text, "")
+        XCTAssertEqual(draft.sent, ["Open Settings"])
+    }
+
+    func testSentTextInANewConversationIsNotClearedAsKeyboardEcho() async throws {
+        let (field, draft) = try composer()
+        type("Open Settings", into: field)
+        settle { draft.text == "Open Settings" }
+        if ProcessInfo.processInfo.arguments.contains("-pokiComposerEchoRecording") {
+            try await Task.sleep(for: .seconds(1))
+        }
+        XCTAssertFalse(try pressReturn(field))
+        settle { field.plainText.isEmpty }
+        draft.conversationID = "next-conversation"
+        try await Task.sleep(for: .milliseconds(30))
+        draft.text = "Open Settings"
+        try await Task.sleep(for: .milliseconds(250))
+        if ProcessInfo.processInfo.arguments.contains("-pokiComposerEchoRecording") {
+            try await Task.sleep(for: .seconds(2))
+        }
+        let window = try XCTUnwrap(self.window)
+        let rendered = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let image = XCTAttachment(image: rendered)
+        image.name = "New conversation draft after earlier send"
+        image.lifetime = .keepAlways
+        add(image)
+        XCTAssertEqual(draft.text, "Open Settings")
+        XCTAssertEqual(draft.sent, ["Open Settings"])
+    }
+
     func testReturnSendsTheMessageAndAnEmptyFieldSendsNothing() throws {
         let (field, draft) = try composer()
         XCTAssertFalse(try pressReturn(field))
@@ -49,6 +89,100 @@ final class ComposerReturnTests: XCTestCase {
         XCTAssertFalse(try pressReturn(field))
         XCTAssertEqual(draft.sent, ["nihao"])
         settle { field.plainText.isEmpty }
+    }
+
+    func testBindingUpdatePreservesSelectedTextAfterCapsule() throws {
+        let (field, draft) = try composer()
+        draft.text = "打开闲鱼看看订单"
+        settle { field.plainText == draft.text }
+        XCTAssertEqual(field.textStorage.length, 7)
+        field.selectedRange = NSRange(location: 3, length: 2)
+
+        draft.text = "先打开闲鱼看看订单"
+        settle { field.plainText == draft.text }
+        XCTAssertEqual(field.selectedRange, NSRange(location: 4, length: 2))
+        XCTAssertEqual(field.text(in: try XCTUnwrap(field.selectedTextRange)), "看看")
+
+        draft.text += "，再看消息"
+        settle { field.plainText == draft.text }
+        XCTAssertEqual(field.selectedRange, NSRange(location: 4, length: 2))
+        type("check ", into: field)
+        settle { draft.text == "先打开闲鱼check 订单，再看消息" }
+        XCTAssertEqual(field.selectedRange, NSRange(location: 10, length: 0))
+    }
+
+    func testMidDraftPinyinCommitKeepsTheCaretAcrossAViewUpdate() async throws {
+        let (field, draft) = try composer()
+        draft.text = "打开闲鱼看看订单"
+        settle { field.plainText == draft.text }
+        XCTAssertEqual(field.textStorage.length, 7)
+        field.selectedRange = NSRange(location: 3, length: 0)
+        field.setMarkedText("wode", selectedRange: NSRange(location: 4, length: 0))
+        field.delegate?.textViewDidChange?(field)
+        XCTAssertNotNil(field.markedTextRange)
+        XCTAssertEqual(field.plainText, "打开闲鱼wode看看订单")
+
+        draft.typeSize = .xLarge
+        NotificationCenter.default.post(name: AppIconStore.changed, object: AppIconStore.shared)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNotNil(field.markedTextRange)
+        XCTAssertEqual(field.plainText, "打开闲鱼wode看看订单")
+
+        field.insertText("我的")
+        field.delegate?.textViewDidChange?(field)
+        settle { draft.text == "打开闲鱼我的看看订单" }
+        XCTAssertNil(field.markedTextRange)
+        XCTAssertEqual(field.selectedRange, NSRange(location: 5, length: 0))
+        type("新", into: field)
+        settle { draft.text == "打开闲鱼我的新看看订单" }
+        XCTAssertEqual(field.selectedRange, NSRange(location: 6, length: 0))
+    }
+
+    func testViewUpdateDoesNotReplayTheBindingBeforeTheKeyboardReportsItsCommit() throws {
+        let (field, draft) = try composer()
+        draft.text = "打开闲鱼看看订单"
+        settle { field.plainText == draft.text }
+        field.selectedRange = NSRange(location: 3, length: 0)
+        field.setMarkedText("wode", selectedRange: NSRange(location: 4, length: 0))
+        field.delegate?.textViewDidChange?(field)
+        settle { draft.text == "打开闲鱼wode看看订单" }
+
+        let delegate = field.delegate
+        field.delegate = nil
+        field.insertText("我的")
+        XCTAssertNil(field.markedTextRange)
+        XCTAssertEqual(field.plainText, "打开闲鱼我的看看订单")
+        let initialSize = try XCTUnwrap(field.font).pointSize
+        draft.typeSize = .xLarge
+        settle { (field.font?.pointSize ?? 0) > initialSize }
+        field.delegate = delegate
+        field.delegate?.textViewDidChange?(field)
+        try captureCaret(in: field)
+
+        XCTAssertEqual(draft.text, "打开闲鱼我的看看订单")
+        XCTAssertEqual(field.selectedRange, NSRange(location: 5, length: 0))
+    }
+
+    func testDraftUpdateWaitsForMarkedTextWithoutLosingTheUpdate() async throws {
+        let (field, draft) = try composer()
+        draft.text = "打开闲鱼看看订单"
+        settle { field.plainText == draft.text }
+        field.selectedRange = NSRange(location: 3, length: 0)
+        field.setMarkedText("wode", selectedRange: NSRange(location: 4, length: 0))
+        field.delegate?.textViewDidChange?(field)
+        let selection = field.selectedRange
+        let restored = "打开闲鱼我的看看订单，再看消息"
+        draft.text = restored
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNotNil(field.markedTextRange)
+        XCTAssertEqual(field.plainText, "打开闲鱼wode看看订单")
+        XCTAssertEqual(field.selectedRange, selection)
+
+        field.setMarkedText("我的", selectedRange: NSRange(location: 2, length: 0))
+        field.unmarkText()
+        settle { field.plainText == restored }
+        XCTAssertEqual(draft.text, restored)
+        XCTAssertEqual(field.selectedRange, NSRange(location: 5, length: 0))
     }
 
     func testPastingTextThatEndsInANewLineKeepsTheDraft() throws {
@@ -107,6 +241,21 @@ final class ComposerReturnTests: XCTestCase {
         try XCTUnwrap(field.delegate?.textView?(field, shouldChangeTextIn: field.selectedRange, replacementText: "\n"))
     }
 
+    private func captureCaret(in field: CapsuleTextView) throws {
+        let caret = field.caretRect(for: try XCTUnwrap(field.selectedTextRange).end)
+        let bounds = field.bounds
+        let image = UIGraphicsImageRenderer(size: bounds.size).image { context in
+            context.cgContext.translateBy(x: -bounds.minX, y: -bounds.minY)
+            field.drawHierarchy(in: bounds, afterScreenUpdates: true)
+            UIColor.systemBlue.setFill()
+            context.fill(CGRect(x: caret.minX, y: caret.minY, width: 2, height: caret.height))
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "Composer after the commit"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func type(_ text: String, into field: CapsuleTextView) {
         field.insertText(text)
         field.delegate?.textViewDidChange?(field)
@@ -118,7 +267,8 @@ final class ComposerReturnTests: XCTestCase {
         let app = AppModel(launcher: FakeLauncher(), pairer: FakePairing())
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 393, height: 200)
+        window.frame = ProcessInfo.processInfo.arguments.contains("-pokiComposerEchoRecording")
+            ? scene.screen.bounds : CGRect(x: 0, y: 0, width: 393, height: 200)
         window.rootViewController = UIHostingController(rootView: Host(draft: draft).environment(app))
         window.makeKeyAndVisible()
         self.window = window
@@ -145,14 +295,29 @@ final class ComposerReturnTests: XCTestCase {
         @Published var text = ""
         @Published var focused = true
         @Published var typeSize: DynamicTypeSize = .large
+        @Published var conversationID = "first-conversation"
         var sent: [String] = []
     }
 
     private struct Host: View {
         @ObservedObject var draft: Draft
         var body: some View {
+            if ProcessInfo.processInfo.arguments.contains("-pokiComposerEchoRecording") {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Composer draft regression").font(.title2.bold())
+                    Text("Conversation: " + draft.conversationID)
+                    ForEach(Array(draft.sent.enumerated()), id: \.offset) { _, text in Text("Sent: " + text) }
+                    Spacer()
+                    composer
+                }
+                .padding().background(Color(.systemBackground))
+            } else {
+                composer
+            }
+        }
+        private var composer: some View {
             ComposerInputView(input: $draft.text, focused: $draft.focused, adding: .constant(false),
-                              settingsPresented: .constant(false), running: false,
+                              settingsPresented: .constant(false), running: false, conversationID: draft.conversationID,
                               send: { text, _ in draft.sent.append(text) }, stop: {}, openVoice: {})
                 .dynamicTypeSize(draft.typeSize)
         }
