@@ -993,18 +993,37 @@ public final class SkillStore: @unchecked Sendable {
     }
 
     private func importData(_ data: Data, by: String, replacingRestoredBackup: Data?) throws -> String {
+        try importData(data, by: by, replacingRestoredBackup: replacingRestoredBackup) { extras in
+            // An agent's memory import must not restore app-owned conversation state.
+            guard Self.isReserved(by), let extrasRestorer else { return false }
+            extrasRestorer(extras)
+            return true
+        }
+    }
+
+    /// The owner's explicit file import can restore app-owned extras without installing
+    /// a global hook that a connected agent could reach through the skills tool.
+    @discardableResult
+    public func importOwnerData(_ data: Data, restoreExtras: ([String: JSON]) throws -> Bool) throws -> String {
+        try importData(data, by: "import", replacingRestoredBackup: nil, restoreExtras: restoreExtras)
+    }
+
+    private func importData(_ data: Data, by: String, replacingRestoredBackup: Data?, restoreExtras: ([String: JSON]) throws -> Bool) throws -> String {
         var incoming: MemoryFile
         do { incoming = try Self.decoder.decode(MemoryFile.self, from: data) }
         catch { throw ImportError("not a Poki agent backup: \(error)") }
         guard incoming.schema.hasPrefix("poki.agent-backup/") else { throw ImportError("not a Poki agent backup (schema \(incoming.schema))") }
         guard Self.supportedSchemas.contains(incoming.schema) else { throw ImportError("a backup of a newer Poki (\(incoming.schema)); update Poki to import it") }
         incoming.regroupLegacySkills()
+        // Validate the envelope and restore explicit owner extras before merging memory.
+        // If the app rejects malformed extras, neither part of this import should change.
+        let restoredExtras = try incoming.extras.map { try restoreExtras($0) } ?? false
         var added = 0, replaced = 0, kept = 0, notes = 0
         // An agent's import brings what it says, but not the owner's say: nothing comes locked, and
         // nothing claims to be the owner's, an import's or Dream's. A note's "edited" and "heard"
         // are the owner's change and one of our own conversations, so they are not carried either.
         let agent = !Self.isReserved(by)
-        // Publish the merged memory only after its primary file has been written.
+        // Publish merged memory only after the primary file has been written.
         try withFile { current in
             var f = current
             for var r in incoming.skills where !r.name.isEmpty {
@@ -1025,8 +1044,7 @@ public final class SkillStore: @unchecked Sendable {
             current = f
         }
         onChange?()
-        if let extras = incoming.extras, !extras.isEmpty { extrasRestorer?(extras) }
-        return "imported: \(added) skills added, \(replaced) replaced by newer ones, \(kept) kept (ours were newer), \(notes) notes added\(incoming.extras?.isEmpty == false ? ", and the app's saved sessions" : "")"
+        return "imported: \(added) skills added, \(replaced) replaced by newer ones, \(kept) kept (ours were newer), \(notes) notes added\(restoredExtras ? ", and the app's saved sessions" : "")"
     }
 
     public struct ImportError: Error, CustomStringConvertible {

@@ -524,6 +524,86 @@ final class RoutineTests: XCTestCase {
         XCTAssertNil(retry.importRestoredBackup())
     }
 
+    func testOwnerExtrasFailureStopsMemoryMerge() throws {
+        let source = RoutineStore(url: nil)
+        _ = source.remember("Synthetic incoming note", by: "owner")
+        source.extrasProvider = { ["sessions": .array([.string("synthetic")])] }
+        let data = try source.exportData(includeExtras: true)
+        let target = RoutineStore(url: nil)
+        _ = target.remember("Synthetic existing note", by: "owner")
+        let prior = target.notes
+        let notifications = LockedBox(0)
+        target.onChange = { notifications.update { $0 += 1 } }
+        XCTAssertThrowsError(try target.importOwnerData(data) { _ in
+            throw CocoaError(.fileWriteUnknown)
+        })
+        XCTAssertEqual(target.notes, prior)
+        XCTAssertEqual(notifications.value, 0)
+        let summary = try target.importOwnerData(data) { extras in
+            XCTAssertEqual(extras["sessions"]?.array, [.string("synthetic")])
+            return true
+        }
+        XCTAssertTrue(summary.contains("saved sessions"))
+        XCTAssertEqual(Set(target.notes.map(\.text)), ["Synthetic incoming note", "Synthetic existing note"])
+        XCTAssertEqual(notifications.value, 1)
+    }
+
+    func testOwnerImportWithoutRestoredExtrasDoesNotClaimSessions() throws {
+        let source = RoutineStore(url: nil)
+        _ = source.remember("Synthetic note", by: "owner")
+        source.extrasProvider = { ["sessions": .array([])] }
+        let target = RoutineStore(url: nil)
+        let summary = try target.importOwnerData(source.exportData(includeExtras: true)) { _ in false }
+        XCTAssertFalse(summary.contains("saved sessions"))
+        XCTAssertEqual(target.notes.map(\.text), ["Synthetic note"])
+    }
+
+    func testExplicitOwnerImportPreservesPendingExternalBackup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-owner-pending-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("memory.json")
+        let backupDir = dir.appendingPathComponent("AgentBackup")
+        let backup = backupDir.appendingPathComponent(RoutineStore.backupName)
+        let marker = backupDir.appendingPathComponent(".last-written")
+        let target = RoutineStore(url: url, backupDirectory: backupDir)
+        _ = target.remember("Existing synthetic note", by: "owner")
+        let before = try Data(contentsOf: url)
+        let priorMarker = try Data(contentsOf: marker)
+        let pending = RoutineStore(url: nil)
+        _ = pending.remember("Pending external synthetic note", by: "owner")
+        let pendingBytes = try pending.exportData()
+        try pendingBytes.write(to: backup)
+        let manual = RoutineStore(url: nil)
+        _ = manual.remember("Explicit owner synthetic note", by: "owner")
+        manual.extrasProvider = { ["sessions": .array([.string("synthetic")])] }
+        let manualBytes = try manual.exportData(includeExtras: true)
+
+        XCTAssertThrowsError(try target.importOwnerData(manualBytes) { _ in
+            throw CocoaError(.fileWriteUnknown)
+        })
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        XCTAssertEqual(try Data(contentsOf: backup), pendingBytes)
+        XCTAssertEqual(try Data(contentsOf: marker), priorMarker)
+
+        let summary = try target.importOwnerData(manualBytes) { extras in
+            XCTAssertEqual(extras["sessions"]?.array, [.string("synthetic")])
+            return true
+        }
+        XCTAssertTrue(summary.contains("saved sessions"))
+        XCTAssertEqual(Set(RoutineStore(url: url).notes.map(\.text)),
+                       ["Existing synthetic note", "Explicit owner synthetic note"])
+        XCTAssertEqual(try Data(contentsOf: backup), pendingBytes)
+        XCTAssertEqual(try Data(contentsOf: marker), priorMarker)
+        let reopened = RoutineStore(url: url, backupDirectory: backupDir)
+        XCTAssertNotNil(reopened.importRestoredBackup())
+        XCTAssertEqual(Set(reopened.notes.map(\.text)),
+                       ["Existing synthetic note", "Explicit owner synthetic note",
+                        "Pending external synthetic note"])
+        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8),
+                       RoutineStore.hash(try Data(contentsOf: backup)))
+        XCTAssertNil(reopened.importRestoredBackup())
+    }
+
     func testTheBackupCopyIsWrittenAndARestoredOneIsMergedIn() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("poki-routines-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
