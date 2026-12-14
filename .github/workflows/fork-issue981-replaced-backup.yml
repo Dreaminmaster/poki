@@ -1,0 +1,41 @@
+name: Fork issue 981 replacement regression
+on:
+  push:
+    branches: [test/issue981-replaced-backup]
+    paths: [.github/workflows/fork-issue981-replaced-backup.yml]
+permissions:
+  contents: read
+jobs:
+  core:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f3ea8fb0dd991c9d7cabcb5642ba0a4ad2a3bf8c
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact revision and scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = f3ea8fb0dd991c9d7cabcb5642ba0a4ad2a3bf8c
+          test "$(git rev-parse HEAD^)" = 5d37f720f30e091bc5b706adba455b40791a378f
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 2
+          git diff --name-only HEAD^ HEAD | grep -Fx 'native/ios/PokiCore/Sources/PokiCore/Routines.swift'
+          git diff --name-only HEAD^ HEAD | grep -Fx 'native/ios/PokiCore/Tests/PokiCoreTests/RoutineTests.swift'
+          swift --version
+      - name: Verify all routine regressions and replaced backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter RoutineTests 2>&1 | tee routine.log
+          grep -F 'Executed 33 tests, with 0 failures' routine.log
+          grep -F "Test Case 'RoutineTests.testNewerExternalBackupSurvivesChangeBetweenReadAndRefresh' passed" routine.log
+          grep -F "Test Case 'RoutineTests.testUnrecognizedExternalBackupIsPreservedDuringLocalSave' passed" routine.log
+          grep -F "Test Case 'RoutineTests.testUnreadableBackupDoesNotAdvanceMarkerAndNormalSaveCanRecover' passed" routine.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue-981-replacement-routine-results
+          path: routine.log
