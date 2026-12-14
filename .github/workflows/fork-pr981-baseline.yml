@@ -1,0 +1,49 @@
+name: Fork issue 981 baseline characterization
+on:
+  push:
+    branches: [test/pr981-main-backup-preservation]
+    paths: [.github/workflows/fork-pr981-baseline.yml]
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 253d74ebacb8f6d1715cbd3063c467a51f7b6d53
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify test-only revision
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 253d74ebacb8f6d1715cbd3063c467a51f7b6d53
+          test "$(git rev-parse HEAD^)" = 5d37f720f30e091bc5b706adba455b40791a378f
+          test "$(git diff --name-only HEAD^ HEAD)" = native/ios/PokiCore/Tests/PokiCoreTests/RoutineTests.swift
+          swift --version
+      - name: Characterize unsupported backup and failed refresh
+        shell: bash
+        run: |
+          set -euo pipefail
+          for case in testUnrecognizedExternalBackupIsPreservedDuringLocalSave testUnreadableBackupDoesNotAdvanceMarkerAndNormalSaveCanRecover; do
+            set +e
+            swift test --package-path native/ios/PokiCore --jobs 2 --filter "RoutineTests/$case" 2>&1 | tee "$case.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            echo "$case exit=$status"
+            test "$status" -ne 0
+            grep -F "Test Case 'RoutineTests.$case' failed" "$case.log"
+            grep -E 'Executed 1 test, with [1-9][0-9]* failures? \(0 unexpected\)' "$case.log"
+            if [ "$case" = testUnrecognizedExternalBackupIsPreservedDuringLocalSave ]; then
+              grep -F 'An unsupported backup must remain available to a compatible version' "$case.log"
+            else
+              grep -F 'A failed backup refresh must not advance the marker' "$case.log"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue-981-current-main-baseline-logs
+          path: test*.log
