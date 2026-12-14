@@ -654,7 +654,7 @@ public final class SkillStore: @unchecked Sendable {
     /// Notified after every change (the app's Memory page).
     public var onChange: (@Sendable () -> Void)?
 
-    private func persist(_ snapshot: MemoryFile) throws {
+    private func persist(_ snapshot: MemoryFile, replacingRestoredBackup: Data? = nil) throws {
         if let url {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             var diskSnapshot = snapshot
@@ -664,7 +664,21 @@ public final class SkillStore: @unchecked Sendable {
         if let backupDirectory, let data = try? Self.backupData(snapshot) {
             try? FileManager.default.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
             let target = backupDirectory.appendingPathComponent(Self.backupName)
-            try? data.write(to: target, options: .atomic)
+            // An external restore may be waiting for a retry. Ordinary saves must
+            // not overwrite it; only a successful import of those exact bytes may.
+            do {
+                let existing = try Data(contentsOf: target)
+                if let replacingRestoredBackup {
+                    guard existing == replacingRestoredBackup else { return }
+                } else {
+                    guard Self.hash(existing) == lastBackupHash else { return }
+                }
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                // No existing backup to preserve.
+            } catch {
+                return // Do not overwrite a backup that could not be read.
+            }
+            do { try data.write(to: target, options: .atomic) } catch { return }
             let hash = Self.hash(data)
             lastBackupHash = hash
             try? hash.write(to: backupDirectory.appendingPathComponent(".last-written"), atomically: true, encoding: .utf8)
@@ -703,14 +717,20 @@ public final class SkillStore: @unchecked Sendable {
     /// Returns what was imported, or nil when there was nothing new.
     @discardableResult
     public func importRestoredBackup() -> String? {
+        importRestoredBackup(readingBackup: { try Data(contentsOf: $0) })
+    }
+
+    // Keep reading separate from committing so a file changed by Setup between
+    // the two operations is checked against the exact bytes we imported.
+    func importRestoredBackup(readingBackup: (URL) throws -> Data) -> String? {
         guard let backupDirectory else { return nil }
         let target = backupDirectory.appendingPathComponent(Self.backupName)
         let restored: Data? = withFile { _ in
-            guard let data = try? Data(contentsOf: target), Self.hash(data) != lastBackupHash else { return nil }
+            guard let data = try? readingBackup(target), Self.hash(data) != lastBackupHash else { return nil }
             return data
         }
         guard let data = restored else { return nil }
-        return try? importData(data, by: "restore")
+        return try? importData(data, by: "restore", replacingRestoredBackup: data)
     }
 
     // MARK: Reading
@@ -969,6 +989,10 @@ public final class SkillStore: @unchecked Sendable {
     /// notes are added unless the same text is there. Accepts both v1 and v2 backups.
     @discardableResult
     public func importData(_ data: Data, by: String) throws -> String {
+        try importData(data, by: by, replacingRestoredBackup: nil)
+    }
+
+    private func importData(_ data: Data, by: String, replacingRestoredBackup: Data?) throws -> String {
         var incoming: MemoryFile
         do { incoming = try Self.decoder.decode(MemoryFile.self, from: data) }
         catch { throw ImportError("not a Poki agent backup: \(error)") }
@@ -980,7 +1004,9 @@ public final class SkillStore: @unchecked Sendable {
         // nothing claims to be the owner's, an import's or Dream's. A note's "edited" and "heard"
         // are the owner's change and one of our own conversations, so they are not carried either.
         let agent = !Self.isReserved(by)
-        withFile(true) { f in
+        // Publish the merged memory only after its primary file has been written.
+        try withFile { current in
+            var f = current
             for var r in incoming.skills where !r.name.isEmpty {
                 if agent { r.locked = nil; if Self.isReserved(r.savedBy) { r.savedBy = by } }
                 if let i = f.skills.firstIndex(where: { $0.name.caseInsensitiveCompare(r.name) == .orderedSame }) {
@@ -995,7 +1021,10 @@ public final class SkillStore: @unchecked Sendable {
                 f.notes.append(n); notes += 1
             }
             Self.trim(&f.notes, to: Self.maxNotes, keeping: \.isLocked)
+            try persist(f, replacingRestoredBackup: replacingRestoredBackup)
+            current = f
         }
+        onChange?()
         if let extras = incoming.extras, !extras.isEmpty { extrasRestorer?(extras) }
         return "imported: \(added) skills added, \(replaced) replaced by newer ones, \(kept) kept (ours were newer), \(notes) notes added\(incoming.extras?.isEmpty == false ? ", and the app's saved sessions" : "")"
     }
