@@ -1,0 +1,45 @@
+name: Fork recording cancellation diagnostics
+on:
+  push:
+    branches: [test/recording-cancellation-main-5d37f72]
+    paths: [.github/workflows/fork-recording-cancellation-diagnostics.yml]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dcafba6dcd54f980c2392b5749390fff47e76781
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify fixture-only revision
+        run: |
+          test "$(git rev-parse HEAD)" = dcafba6dcd54f980c2392b5749390fff47e76781
+          test "$(git rev-parse HEAD^)" = 5d37f720f30e091bc5b706adba455b40791a378f
+          test "$(git diff --name-only HEAD^ HEAD)" = test/coordination.test.mjs
+      - run: npm ci
+      - name: Repeat synthetic two-device cancellation
+        shell: bash
+        run: |
+          set -u
+          failed=0
+          for n in 1 2 3; do
+            node --test --test-reporter=tap --test-name-pattern='request cancellation leaves another device and another session recording intact' test/coordination.test.mjs > "attempt-$n.log" 2>&1
+            status=$?
+            cat "attempt-$n.log"
+            echo "attempt $n exit=$status"
+            if [ "$status" -ne 0 ] || ! grep -E '^ok [0-9]+ - request cancellation leaves another device and another session recording intact$' "attempt-$n.log"; then failed=1; fi
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recording-cancellation-diagnostic-logs
+          path: attempt-*.log
