@@ -147,13 +147,17 @@ test('cancel during recording recovery preserves dispatched input and finishes c
 
 test('request cancellation leaves another device and another session recording intact',async t=>{
  const f=await fixture(t),b=await f.connect();await f.set({twoPhones:true});
- await f.call('start_recording',{device:'fixture-phone'});
- await b.callTool({name:'start_recording',arguments:{device:'fixture-phone-2'}});
+ const assertRecording=(result,expected,context)=>{
+  assert.notEqual(result.isError,true,`${context}: ${JSON.stringify(result.content)}`);
+  assert.equal(value(result).recording,expected,context);
+ };
+ assertRecording(await f.call('start_recording',{device:'fixture-phone'}),true,'start first device');
+ assertRecording(await b.callTool({name:'start_recording',arguments:{device:'fixture-phone-2'}}),true,'start second device');
  await f.set({twoPhones:true,block:'ax_tree'});
  const controller=new AbortController();const pending=f.a.callTool({name:'list_elements',arguments:{device:'fixture-phone-2'}},{signal:controller.signal});const rejected=assert.rejects(pending);
  await f.until(log=>log.includes('"op":"ax_tree"'));controller.abort();await rejected;
- assert.equal(value(await f.call('stop_recording',{device:'fixture-phone'})).recording,false);
- assert.equal(value(await b.callTool({name:'stop_recording',arguments:{device:'fixture-phone-2'}})).recording,false);
+ assertRecording(await f.call('stop_recording',{device:'fixture-phone'}),false,'stop first device after cancellation');
+ assertRecording(await b.callTool({name:'stop_recording',arguments:{device:'fixture-phone-2'}}),false,'stop second device after cancellation');
 });
 
 
