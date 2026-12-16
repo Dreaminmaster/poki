@@ -1015,6 +1015,15 @@ public final class SkillStore: @unchecked Sendable {
         guard incoming.schema.hasPrefix("poki.agent-backup/") else { throw ImportError("not a Poki agent backup (schema \(incoming.schema))") }
         guard Self.supportedSchemas.contains(incoming.schema) else { throw ImportError("a backup of a newer Poki (\(incoming.schema)); update Poki to import it") }
         incoming.regroupLegacySkills()
+        func normalizedText(_ text: String) -> String {
+            String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxNoteLength))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        incoming.notes = incoming.notes.compactMap { note in
+            var normalized = note
+            normalized.text = normalizedText(note.text)
+            return normalized.text.isEmpty ? nil : normalized
+        }
         // Validate the envelope and restore explicit owner extras before merging memory.
         // If the app rejects malformed extras, neither part of this import should change.
         let restoredExtras = try incoming.extras.map { try restoreExtras($0) } ?? false
@@ -1033,7 +1042,7 @@ public final class SkillStore: @unchecked Sendable {
                     if r.updated > f.skills[i].updated, !f.skills[i].isLocked { f.skills[i] = r; replaced += 1 } else { kept += 1 }
                 } else { f.skills.append(r); added += 1 }
             }
-            for var n in incoming.notes where !f.notes.contains(where: { $0.text.caseInsensitiveCompare(n.text) == .orderedSame }) {
+            for var n in incoming.notes where !f.notes.contains(where: { normalizedText($0.text).caseInsensitiveCompare(n.text) == .orderedSame }) {
                 if agent { n.locked = nil; n.edited = nil; n.heard = nil; if Self.isReserved(n.by) { n.by = by } }
                 // Another note's id would make forgetting or undoing by id reach the wrong one.
                 if f.notes.contains(where: { $0.id == n.id }) { n.id = String(UUID().uuidString.prefix(8)).lowercased() }
