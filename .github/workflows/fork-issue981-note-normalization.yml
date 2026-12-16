@@ -1,0 +1,41 @@
+name: Fork issue 981 note normalization integration
+on:
+  push:
+    branches: [test/issue981-note-normalization-integration]
+    paths: [.github/workflows/fork-issue981-note-normalization.yml]
+permissions:
+  contents: read
+jobs:
+  core:
+    if: github.repository == 'Dreaminmaster/poki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cbf4ec6be9af9bdf4b1fcc1d4b11cd0fc3ad586d
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact revision and scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = cbf4ec6be9af9bdf4b1fcc1d4b11cd0fc3ad586d
+          test "$(git rev-parse HEAD^)" = 9920a93db6e0b2ccc762787e0553a313238fa153
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 3
+          git diff --name-only HEAD^ HEAD | grep -Fx 'native/ios/PokiCore/Sources/PokiCore/Routines.swift'
+          git diff --name-only HEAD^ HEAD | grep -Fx 'native/ios/PokiCore/Tests/PokiCoreTests/MemoryImportNoteLimitTests.swift'
+          git diff --name-only HEAD^ HEAD | grep -Fx 'native/ios/PokiCore/Tests/PokiCoreTests/PendingBackupNoteLimitTests.swift'
+          swift --version
+      - name: Verify routine and note import regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift test --package-path native/ios/PokiCore --jobs 2 --filter 'RoutineTests|MemoryImportNoteLimitTests|PendingBackupNoteLimitTests' 2>&1 | tee routine.log
+          grep -F 'Executed 40 tests, with 0 failures' routine.log
+          grep -F "Test Case 'PendingBackupNoteLimitTests.testPendingBackupWithNormalizedDuplicatesSurvivesLocalSaveAndRetry' passed" routine.log
+          grep -F "Test Case 'MemoryImportNoteLimitTests.testFullStoreOwnBackupImportDoesNotDuplicateOrEvictNotes' passed" routine.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue-981-note-normalization-results
+          path: routine.log
